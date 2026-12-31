@@ -129,6 +129,27 @@
     </header>
 
     <main class="lte-content">
+      @if (showBackendBar() && healthError()) {
+        <div class="cloud-api-banner">
+          <div class="cloud-api-copy">
+            <strong>Backend API Not Connected ({{ api.activeApiOrigin }})</strong>
+            <span>
+              Vercel hosts the Angular UI. Enter your public FastAPI HTTPS tunnel URL (ngrok/Cloudflare) or trust your local LAN API
+              (<a [href]="api.activeApiOrigin + '/api/health'" target="_blank" rel="noopener">Trust :7002</a>).
+            </span>
+          </div>
+          <div class="cloud-api-form">
+            <input
+              type="url"
+              [(ngModel)]="apiOriginInput"
+              placeholder="https://your-tunnel-or-lan-ip:7002"
+            />
+            <button type="button" class="btn btn-primary" (click)="saveBackendOrigin()">
+              Connect
+            </button>
+          </div>
+        </div>
+      }
       <router-outlet />
     </main>
 

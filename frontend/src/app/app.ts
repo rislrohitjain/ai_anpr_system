@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthResponse } from './core/models/anpr.models';
 import { AnprApiService } from './core/services/anpr-api.service';
@@ -10,18 +11,20 @@ import { PortalGuideComponent } from './features/portal-guide/portal-guide.compo
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, PortalGuideComponent],
+  imports: [CommonModule, FormsModule, RouterOutlet, RouterLink, RouterLinkActive, PortalGuideComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
 export class App implements OnInit, OnDestroy {
-  private readonly api = inject(AnprApiService);
+  readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
   readonly guideModal = inject(GuideModalService);
   private healthTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly health = signal<HealthResponse | null>(null);
   readonly healthError = signal(false);
+  readonly apiOriginInput = signal(this.api.activeApiOrigin);
+  readonly showBackendBar = signal(this.api.isPublicHost);
 
   readonly navItems = [
     { path: '/', label: 'Live Scan', shortLabel: 'Scan', icon: 'CAM', exact: true },
@@ -59,5 +62,11 @@ export class App implements OnInit, OnDestroy {
         this.healthError.set(true);
       },
     });
+  }
+
+  saveBackendOrigin(): void {
+    this.api.setCustomApiOrigin(this.apiOriginInput());
+    this.apiOriginInput.set(this.api.activeApiOrigin);
+    this.refreshHealth();
   }
 }

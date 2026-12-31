@@ -24,19 +24,28 @@ export class AnprApiService {
   private readonly http = inject(HttpClient);
 
   private readonly defaultLanIp = '192.168.137.1';
-  readonly host = (() => {
-    if (typeof window === 'undefined' || !window.location.hostname) {
-      return this.defaultLanIp;
-    }
-    const h = window.location.hostname;
-    return h === 'localhost' || h === '127.0.0.1' ? this.defaultLanIp : h;
+  private readonly rawHostname =
+    typeof window !== 'undefined' && window.location.hostname
+      ? window.location.hostname
+      : this.defaultLanIp;
+
+  readonly isPublicHost = (() => {
+    const h = this.rawHostname;
+    if (h === 'localhost' || h === '127.0.0.1') return false;
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
+    return true;
   })();
+
+  readonly host = this.isPublicHost || this.rawHostname === 'localhost' || this.rawHostname === '127.0.0.1'
+    ? this.defaultLanIp
+    : this.rawHostname;
+
   private readonly isHttps =
     typeof window !== 'undefined' && window.location.protocol === 'https:';
   private readonly httpScheme = this.isHttps ? 'https' : 'http';
   private readonly wsScheme = this.isHttps ? 'wss' : 'ws';
 
-  private readonly customApiOrigin = (() => {
+  private readCustomOrigin(): string | null {
     if (typeof window === 'undefined') return null;
     const qp = new URLSearchParams(window.location.search).get('apiUrl');
     if (qp) {
@@ -45,15 +54,40 @@ export class AnprApiService {
       return cleaned;
     }
     return localStorage.getItem('ai_anpr_api_origin');
-  })();
+  }
 
-  readonly apiBase = this.customApiOrigin
-    ? `${this.customApiOrigin}/api`
-    : `${this.httpScheme}://${this.host}:7002/api`;
-  readonly wsUrl = this.customApiOrigin
-    ? `${this.customApiOrigin.replace(/^http/i, 'ws').replace(/:7002$/, ':7004')}/ws/live-scan`
-    : `${this.wsScheme}://${this.host}:7004/ws/live-scan`;
-  readonly mlBase = `${this.httpScheme}://${this.host}:7005/api/ml`;
+  private customApiOrigin = this.readCustomOrigin();
+
+  get activeApiOrigin(): string {
+    return this.customApiOrigin || `${this.httpScheme}://${this.host}:7002`;
+  }
+
+  get apiBase(): string {
+    return `${this.activeApiOrigin}/api`;
+  }
+
+  get wsUrl(): string {
+    if (this.customApiOrigin) {
+      return `${this.customApiOrigin.replace(/^http/i, 'ws').replace(/:7002$/, ':7004')}/ws/live-scan`;
+    }
+    return `${this.wsScheme}://${this.host}:7004/ws/live-scan`;
+  }
+
+  get mlBase(): string {
+    return `${this.httpScheme}://${this.host}:7005/api/ml`;
+  }
+
+  setCustomApiOrigin(origin: string): void {
+    const cleaned = origin.trim().replace(/\/+$/, '');
+    if (typeof window !== 'undefined') {
+      if (cleaned) {
+        localStorage.setItem('ai_anpr_api_origin', cleaned);
+      } else {
+        localStorage.removeItem('ai_anpr_api_origin');
+      }
+    }
+    this.customApiOrigin = cleaned || null;
+  }
 
   getHealth(): Observable<HealthResponse> {
     return this.http.get<HealthResponse>(`${this.apiBase}/health`);

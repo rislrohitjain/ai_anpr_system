@@ -177,6 +177,10 @@ export class LiveScannerComponent implements OnDestroy {
   }
 
   private connectWebSocket(): void {
+    if (!this.api.supportsWebSocket) {
+      this.transportMode.set('http-fallback');
+      return;
+    }
     try {
       const socket = new WebSocket(this.api.wsUrl);
       socket.onopen = () => {

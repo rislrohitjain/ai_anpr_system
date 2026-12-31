@@ -132,7 +132,7 @@
           [disabled]="mlStatus()?.job?.status === 'running'"
           (click)="trainBaseModel()"
         >
-          Train Base Model
+          {{ isCloudStandalone ? 'Record / Trigger Base Training' : 'Train Base Model' }}
         </button>
       </article>
 

@@ -357,6 +357,10 @@ export class AdminControlComponent implements OnInit, OnDestroy {
     return map[this.domainTrainParams().domain_preset] || 0;
   }
 
+  get isCloudStandalone(): boolean {
+    return this.api.useCloudStandalone;
+  }
+
   prepareDataset(): void {
     this.clearAlerts();
     this.api.prepareDatasetFromAdmin().subscribe({

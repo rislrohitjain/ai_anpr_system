@@ -24,7 +24,7 @@ export class App implements OnInit, OnDestroy {
   readonly health = signal<HealthResponse | null>(null);
   readonly healthError = signal(false);
   readonly apiOriginInput = signal(this.api.activeApiOrigin);
-  readonly showBackendBar = signal(this.api.isPublicHost);
+  readonly showBackendBar = signal(false);
 
   readonly navItems = [
     { path: '/', label: 'Live Scan', shortLabel: 'Scan', icon: 'CAM', exact: true },
@@ -60,6 +60,9 @@ export class App implements OnInit, OnDestroy {
       },
       error: () => {
         this.healthError.set(true);
+        if (this.api.isPublicHost && !this.api.useCloudStandalone) {
+          this.showBackendBar.set(true);
+        }
       },
     });
   }

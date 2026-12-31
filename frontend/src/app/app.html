@@ -59,13 +59,13 @@
       <div class="nav-section-label" style="padding:0 0 0.35rem;">SYSTEM TELEMETRY</div>
       @if (health(); as h) {
         <div class="tel-row">
-          <span>API :7002</span>
+          <span>API</span>
           <span class="status-chip" [class.ok]="!healthError()" [class.err]="healthError()">
             {{ healthError() ? 'DOWN' : 'ONLINE' }}
           </span>
         </div>
         <div class="tel-row">
-          <span>PostgreSQL</span>
+          <span>Storage / DB</span>
           <span class="status-chip" [class.ok]="h.postgres_connected" [class.err]="!h.postgres_connected">
             {{ h.postgres_connected ? 'READY' : 'ERROR' }}
           </span>
@@ -77,7 +77,7 @@
           </span>
         </div>
         <div class="tel-row">
-          <span>WS :7004</span>
+          <span>{{ api.supportsWebSocket ? 'WS :7004' : 'Cloud Edge' }}</span>
           <span class="status-chip" [class.ok]="h.ws_worker_reachable" [class.warn]="!h.ws_worker_reachable">
             {{ h.ws_worker_reachable ? 'LIVE' : 'OFFLINE' }}
           </span>

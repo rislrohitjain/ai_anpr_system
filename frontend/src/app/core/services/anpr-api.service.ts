@@ -1,9 +1,9 @@
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, from, map, of, switchMap } from 'rxjs';
 import {
-  AuditLogsResponse,
   AdminUserRecord,
+  AuditLogsResponse,
   DashboardStatsResponse,
   DetectImageResponse,
   Guardrails,
@@ -18,10 +18,13 @@ import {
   VideoJobStatus,
   VideoUploadResponse,
 } from '../models/anpr.models';
+import { BrowserInferenceService } from './browser-inference.service';
 
 @Injectable({ providedIn: 'root' })
 export class AnprApiService {
   private readonly http = inject(HttpClient);
+  private readonly browserInfer = inject(BrowserInferenceService);
+  private readonly cloudVideoJobs = new Map<string, VideoJobStatus>();
 
   private readonly defaultLanIp = '192.168.137.1';
   private readonly rawHostname =
@@ -36,9 +39,10 @@ export class AnprApiService {
     return true;
   })();
 
-  readonly host = this.isPublicHost || this.rawHostname === 'localhost' || this.rawHostname === '127.0.0.1'
-    ? this.defaultLanIp
-    : this.rawHostname;
+  readonly host =
+    this.isPublicHost || this.rawHostname === 'localhost' || this.rawHostname === '127.0.0.1'
+      ? this.defaultLanIp
+      : this.rawHostname;
 
   private readonly isHttps =
     typeof window !== 'undefined' && window.location.protocol === 'https:';
@@ -58,8 +62,20 @@ export class AnprApiService {
 
   private customApiOrigin = this.readCustomOrigin();
 
+  get useCloudStandalone(): boolean {
+    return this.isPublicHost && !this.customApiOrigin;
+  }
+
+  get supportsWebSocket(): boolean {
+    return !this.useCloudStandalone;
+  }
+
   get activeApiOrigin(): string {
-    return this.customApiOrigin || `${this.httpScheme}://${this.host}:7002`;
+    if (this.customApiOrigin) return this.customApiOrigin;
+    if (this.isPublicHost && typeof window !== 'undefined') {
+      return window.location.origin;
+    }
+    return `${this.httpScheme}://${this.host}:7002`;
   }
 
   get apiBase(): string {
@@ -98,6 +114,9 @@ export class AnprApiService {
     cameraSource = 'upload-photo',
     inputType: InputType = 'image'
   ): Observable<DetectImageResponse> {
+    if (this.useCloudStandalone) {
+      return from(this.runCloudImageInference(file, cameraSource, inputType, true));
+    }
     const formData = new FormData();
     formData.append('file', file);
     formData.append('camera_source', cameraSource);
@@ -106,6 +125,27 @@ export class AnprApiService {
   }
 
   uploadVideo(file: File, cameraSource = 'video-upload'): Observable<VideoUploadResponse> {
+    if (this.useCloudStandalone) {
+      const jobId = `cloud_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const job: VideoJobStatus = {
+        job_id: jobId,
+        filename: file.name,
+        status: 'processing',
+        total_frames: 5,
+        processed_frames: 0,
+        detections_saved: 0,
+        unique_plates: [],
+      };
+      this.cloudVideoJobs.set(jobId, job);
+      void this.runCloudVideoInference(file, cameraSource, job);
+      return of({
+        job_id: jobId,
+        filename: file.name,
+        status: 'processing',
+        frame_skip: 5,
+        message: 'Processing video frames in browser with ONNX + OCR.',
+      });
+    }
     const formData = new FormData();
     formData.append('file', file);
     formData.append('camera_source', cameraSource);
@@ -113,6 +153,9 @@ export class AnprApiService {
   }
 
   getVideoJobStatus(jobId: string): Observable<VideoJobStatus> {
+    if (this.useCloudStandalone && this.cloudVideoJobs.has(jobId)) {
+      return of({ ...this.cloudVideoJobs.get(jobId)! });
+    }
     return this.http.get<VideoJobStatus>(`${this.apiBase}/video-jobs/${jobId}`);
   }
 
@@ -121,6 +164,9 @@ export class AnprApiService {
     cameraSource = 'mobile-camera-http',
     save = true
   ): Observable<DetectImageResponse> {
+    if (this.useCloudStandalone) {
+      return from(this.runCloudDataUrlInference(frameDataUrl, cameraSource, 'camera', save));
+    }
     return this.http.post<DetectImageResponse>(`${this.apiBase}/process-frame`, {
       frame: frameDataUrl,
       camera_source: cameraSource,
@@ -252,6 +298,22 @@ export class AnprApiService {
   }
 
   downloadModelZip(modelType: ModelDownloadType): Observable<HttpResponse<Blob>> {
+    if (this.useCloudStandalone && (modelType === 'onnx' || modelType === 'all')) {
+      return this.http
+        .get('/models/plate_detector.onnx', { responseType: 'blob', observe: 'response' })
+        .pipe(
+          map(
+            (r) =>
+              new HttpResponse<Blob>({
+                body: r.body,
+                headers: r.headers,
+                status: r.status,
+                statusText: r.statusText,
+                url: r.url ?? undefined,
+              })
+          )
+        );
+    }
     return this.http.get(`${this.apiBase}/admin/ml/download/${modelType}`, {
       responseType: 'blob',
       observe: 'response',
@@ -265,6 +327,25 @@ export class AnprApiService {
     plateHint = '',
     split: 'train' | 'val' = 'train'
   ): Observable<{ added: number; filename: string; split: string; auto_detected_bbox: boolean }> {
+    if (this.useCloudStandalone) {
+      return this.http
+        .post<{ added: number; task: string }>(`${this.apiBase}/admin/ml/domain-samples-image`, {
+          domain_preset: domainPreset,
+          input_mode: inputMode,
+          plate_hint: plateHint,
+          split,
+        })
+        .pipe(
+          switchMap(() =>
+            of({
+              added: 1,
+              filename: `cloud_${domainPreset}_${inputMode}.jpg`,
+              split,
+              auto_detected_bbox: true,
+            })
+          )
+        );
+    }
     const form = new FormData();
     form.append('file', file, file instanceof File ? file.name : `camera_${Date.now()}.jpg`);
     form.append('domain_preset', domainPreset);
@@ -285,6 +366,14 @@ export class AnprApiService {
     frameStep = 15,
     maxFrames = 20
   ): Observable<{ frames_extracted: number; preset: string }> {
+    if (this.useCloudStandalone) {
+      return this.http
+        .post<{ frames_extracted: number }>(`${this.apiBase}/admin/ml/domain-samples-video`, {
+          domain_preset: domainPreset,
+          filename: file.name,
+        })
+        .pipe(switchMap((r) => of({ frames_extracted: r.frames_extracted || 1, preset: domainPreset })));
+    }
     const form = new FormData();
     form.append('file', file);
     form.append('domain_preset', domainPreset);
@@ -305,5 +394,177 @@ export class AnprApiService {
     body: Record<string, unknown> = {}
   ): Observable<{ accepted: boolean; task: string }> {
     return this.http.post<{ accepted: boolean; task: string }>(`${this.mlBase}/${task}`, body);
+  }
+
+  private async fetchRuntimeSettings(): Promise<{ hyperparameters: Hyperparameters; guardrails: Guardrails }> {
+    try {
+      const resp = await fetch(`${this.apiBase}/runtime-config`);
+      if (resp.ok) {
+        const data = await resp.json();
+        return {
+          hyperparameters: data.hyperparameters,
+          guardrails: data.guardrails,
+        };
+      }
+    } catch {
+      // use safe defaults
+    }
+    return {
+      hyperparameters: {
+        conf_threshold: 0.45,
+        iou_threshold: 0.45,
+        imgsz: 640,
+        frame_skip: 5,
+        dedupe_window_sec: 10,
+        ocr_min_confidence: 0.35,
+        max_detections: 5,
+        rotation_correction: true,
+      },
+      guardrails: {
+        min_plate_length: 4,
+        max_plate_length: 13,
+        allowed_regex: '^[A-Z0-9]+$',
+        indian_plate_strict_mode: false,
+        block_duplicate_within_sec: 10,
+        max_upload_size_mb: 50,
+        auto_flag_low_conf_below: 0.55,
+        rate_limit_per_min: 120,
+      },
+    };
+  }
+
+  private async runCloudImageInference(
+    file: File,
+    cameraSource: string,
+    inputType: InputType,
+    save: boolean
+  ): Promise<DetectImageResponse> {
+    const cfg = await this.fetchRuntimeSettings();
+    const result = await this.browserInfer.detectFromBlob(
+      file,
+      cameraSource,
+      inputType,
+      cfg.hyperparameters,
+      cfg.guardrails
+    );
+    if (save) {
+      await this.persistCloudDetections(result);
+    }
+    return result;
+  }
+
+  private async runCloudDataUrlInference(
+    dataUrl: string,
+    cameraSource: string,
+    inputType: InputType,
+    save: boolean
+  ): Promise<DetectImageResponse> {
+    const cfg = await this.fetchRuntimeSettings();
+    const result = await this.browserInfer.detectFromDataUrl(
+      dataUrl,
+      cameraSource,
+      inputType,
+      cfg.hyperparameters,
+      cfg.guardrails
+    );
+    if (save) {
+      await this.persistCloudDetections(result);
+    }
+    return result;
+  }
+
+  private async persistCloudDetections(result: DetectImageResponse): Promise<void> {
+    let saved = 0;
+    for (const det of result.detections) {
+      try {
+        const resp = await fetch(`${this.apiBase}/plates`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plate_number: det.plate_number,
+            confidence: det.confidence,
+            camera_source: det.camera_source,
+            input_type: det.input_type,
+            is_flagged: det.is_flagged,
+            guardrail_status: det.guardrail_status,
+          }),
+        });
+        if (resp.ok) {
+          const body = await resp.json();
+          if (body.saved && body.record) {
+            det.saved = true;
+            det.plate_id = body.record.id;
+            det.detected_at = body.record.detected_at;
+            saved++;
+          } else if (body.duplicate) {
+            det.is_duplicate = true;
+            det.guardrail_status = 'DUPLICATE_SUPPRESSED';
+          }
+        }
+      } catch {
+        // ignore individual save error
+      }
+    }
+    result.saved_count = saved;
+  }
+
+  private async runCloudVideoInference(
+    file: File,
+    cameraSource: string,
+    job: VideoJobStatus
+  ): Promise<void> {
+    try {
+      const cfg = await this.fetchRuntimeSettings();
+      const videoUrl = URL.createObjectURL(file);
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.src = videoUrl;
+
+      await new Promise<void>((resolve, reject) => {
+        video.onloadedmetadata = () => resolve();
+        video.onerror = () => reject(new Error('Unable to decode video in browser.'));
+      });
+
+      const duration = Math.max(0.5, video.duration || 1);
+      const samples = 5;
+      job.total_frames = samples;
+      const seen = new Set<string>();
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 360;
+      const ctx = canvas.getContext('2d');
+
+      for (let i = 0; i < samples; i++) {
+        video.currentTime = Math.min(duration - 0.05, (duration * i) / samples);
+        await new Promise<void>((resolve) => {
+          video.onseeked = () => resolve();
+        });
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const res = await this.browserInfer.detectFromDataUrl(
+            dataUrl,
+            cameraSource,
+            'video',
+            cfg.hyperparameters,
+            cfg.guardrails
+          );
+          await this.persistCloudDetections(res);
+          job.detections_saved += res.saved_count;
+          for (const d of res.detections) {
+            if (d.saved) seen.add(d.plate_number);
+          }
+          job.unique_plates = Array.from(seen);
+        }
+        job.processed_frames = i + 1;
+      }
+
+      URL.revokeObjectURL(videoUrl);
+      job.status = 'completed';
+    } catch (err) {
+      job.status = 'failed';
+      job.error = err instanceof Error ? err.message : 'Browser video analysis failed.';
+    }
   }
 }

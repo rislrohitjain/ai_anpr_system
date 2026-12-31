@@ -83,10 +83,17 @@ class StoredProcedureRepository:
         input_type: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        guardrail_status: str | None = None,
     ) -> tuple[list[DetectedPlateRecord], int]:
         stmt = text(
             """
-            SELECT * FROM sp_get_plates(:p_search, :p_input_type, :p_limit, :p_offset)
+            SELECT * FROM sp_get_plates(
+                :p_search,
+                :p_input_type,
+                :p_limit,
+                :p_offset,
+                :p_guardrail_status
+            )
             """
         )
         res = await session.execute(
@@ -96,6 +103,7 @@ class StoredProcedureRepository:
                 "p_input_type": input_type,
                 "p_limit": limit,
                 "p_offset": offset,
+                "p_guardrail_status": guardrail_status,
             },
         )
         rows = res.mappings().all()

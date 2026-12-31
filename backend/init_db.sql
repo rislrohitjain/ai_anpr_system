@@ -282,11 +282,14 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS sp_get_plates(VARCHAR, VARCHAR, INT, INT);
+
 CREATE OR REPLACE FUNCTION sp_get_plates(
     p_search VARCHAR(100) DEFAULT NULL,
     p_input_type VARCHAR(20) DEFAULT NULL,
     p_limit INT DEFAULT 50,
-    p_offset INT DEFAULT 0
+    p_offset INT DEFAULT 0,
+    p_guardrail_status VARCHAR(30) DEFAULT NULL
 )
 RETURNS TABLE (
     id INT,
@@ -318,6 +321,12 @@ BEGIN
            OR dp.plate_number ILIKE '%' || TRIM(p_search) || '%'
            OR dp.camera_source ILIKE '%' || TRIM(p_search) || '%')
       AND (p_input_type IS NULL OR TRIM(p_input_type) = '' OR dp.input_type = TRIM(p_input_type))
+      AND (
+           p_guardrail_status IS NULL
+           OR TRIM(p_guardrail_status) = ''
+           OR (UPPER(TRIM(p_guardrail_status)) = 'FLAGGED' AND (dp.is_flagged = TRUE OR dp.guardrail_status ILIKE 'FLAGGED%'))
+           OR UPPER(dp.guardrail_status) = UPPER(TRIM(p_guardrail_status))
+      )
     ORDER BY dp.detected_at DESC, dp.id DESC
     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 50), 200))
     OFFSET GREATEST(0, COALESCE(p_offset, 0));

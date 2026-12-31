@@ -5,11 +5,17 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
+  computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import {
+  API_ENDPOINTS_CATALOG,
+  ApiEndpointDoc,
+} from '../../core/models/api-endpoints';
 import {
   AuditLogRecord,
   Guardrails,
@@ -24,7 +30,7 @@ import { AuthService } from '../../core/services/auth.service';
 @Component({
   selector: 'app-admin-control',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe, JsonPipe],
+  imports: [CommonModule, FormsModule, DatePipe, JsonPipe, RouterLink],
   templateUrl: './admin-control.component.html',
   styleUrl: './admin-control.component.scss',
 })
@@ -32,12 +38,32 @@ export class AdminControlComponent implements OnInit, OnDestroy {
   readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private domainCamStream: MediaStream | null = null;
 
+  constructor() {
+    effect(() => {
+      if (!this.auth.isAuthenticated()) {
+        this.stopMlPolling();
+        this.stopDomainCamera();
+        this.router.navigate(['/login'], {
+          queryParams: { returnUrl: '/admin' },
+        });
+      }
+    });
+  }
+
   @ViewChild('domainVideoEl') domainVideoRef?: ElementRef<HTMLVideoElement>;
 
-  readonly activeTab = signal<'studio' | 'deploy' | 'hyper' | 'guardrails' | 'audit'>('studio');
+  readonly activeTab = signal<'studio' | 'deploy' | 'hyper' | 'guardrails' | 'audit' | 'apis'>('studio');
+  readonly endpointFilter = signal<'All' | ApiEndpointDoc['category']>('All');
+  readonly apiEndpoints: ApiEndpointDoc[] = API_ENDPOINTS_CATALOG;
+  readonly filteredEndpoints = computed(() => {
+    const f = this.endpointFilter();
+    if (f === 'All') return this.apiEndpoints;
+    return this.apiEndpoints.filter((e) => e.category === f);
+  });
   readonly toastMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly newAdminMobile = signal('');
@@ -121,9 +147,19 @@ export class AdminControlComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
+    if (!this.auth.isAuthenticated()) {
+      return;
+    }
     this.route.queryParamMap.subscribe((params) => {
       const tab = params.get('tab');
-      if (tab === 'studio' || tab === 'deploy' || tab === 'hyper' || tab === 'guardrails' || tab === 'audit') {
+      if (
+        tab === 'studio' ||
+        tab === 'deploy' ||
+        tab === 'hyper' ||
+        tab === 'guardrails' ||
+        tab === 'audit' ||
+        tab === 'apis'
+      ) {
         this.activeTab.set(tab);
         if (tab === 'audit') {
           this.loadAuditLogs();

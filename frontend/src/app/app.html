@@ -9,7 +9,7 @@
         <span class="brand-mark">A</span>
         <span class="brand-copy">
           <strong>ai_anpr_system</strong>
-          <small>AdminLTE ANPR Console</small>
+          <small>Dark ANPR Console</small>
         </span>
       </a>
       <button type="button" class="drawer-close-btn" aria-label="Close Menu" (click)="closeDrawer()">
@@ -37,18 +37,28 @@
           <div class="user-meta">
             <div class="user-name">Guest Operator</div>
             <div class="user-role">
-              <span class="dot blue"></span> Scan &amp; Feed Access
+              <span class="dot blue"></span> Guest Menu · Scan &amp; Feed
             </div>
           </div>
         </div>
-        <a routerLink="/login" class="lte-side-btn primary" (click)="closeDrawer()">Sample / OTP Login</a>
+        <a routerLink="/login" class="lte-side-btn primary" (click)="closeDrawer()">
+          Admin / Sample Login
+        </a>
       }
     </div>
 
-    <div class="nav-section-label">INTERACTIVE MENU</div>
+    <div class="nav-header-bar">
+      <span class="nav-section-label">
+        {{ auth.isAuthenticated() ? 'ADMIN MENU' : 'GUEST MENU' }}
+      </span>
+      <button type="button" class="collapse-all-btn" (click)="toggleAllMenus()">
+        {{ hasAnyExpandedMenu() ? 'Collapse All' : 'Expand All' }}
+      </button>
+    </div>
+
     <nav class="lte-nav" aria-label="Main Menu and Submenus">
-      @for (group of menuGroups; track group.id) {
-        <div class="menu-group">
+      @for (group of menuGroups(); track group.id) {
+        <div class="menu-group" [class.is-open]="isMenuExpanded(group.id)">
           <div class="menu-parent-row">
             @if (group.path) {
               <a
@@ -56,7 +66,7 @@
                 [routerLink]="group.path"
                 routerLinkActive="active"
                 [routerLinkActiveOptions]="{ exact: !!group.exact }"
-                (click)="closeDrawer()"
+                (click)="selectMenuGroup(group)"
               >
                 <span class="nav-icon">{{ group.icon }}</span>
                 <span class="nav-label">{{ group.label }}</span>
@@ -77,7 +87,7 @@
                 [attr.aria-label]="'Toggle ' + group.label + ' submenu'"
                 (click)="toggleMenuGroup(group.id)"
               >
-                ▾
+                {{ isMenuExpanded(group.id) ? '▾' : '▸' }}
               </button>
             }
           </div>
@@ -93,12 +103,24 @@
                     rel="noopener"
                     (click)="closeDrawer()"
                   >
-                    <span class="sub-dot">○</span>
+                    <span class="sub-dot">↗</span>
+                    <span>{{ sub.label }}</span>
+                  </a>
+                } @else if (sub.path) {
+                  <a
+                    class="submenu-link"
+                    [routerLink]="sub.path"
+                    [queryParams]="sub.queryParams || {}"
+                    routerLinkActive="sub-active"
+                    [routerLinkActiveOptions]="{ exact: !sub.queryParams }"
+                    (click)="closeDrawer()"
+                  >
+                    <span class="sub-dot">•</span>
                     <span>{{ sub.label }}</span>
                   </a>
                 } @else {
                   <button type="button" class="submenu-link" (click)="onSubMenuClick(sub)">
-                    <span class="sub-dot">○</span>
+                    <span class="sub-dot">•</span>
                     <span>{{ sub.label }}</span>
                   </button>
                 }
@@ -110,7 +132,7 @@
     </nav>
 
     <div class="lte-telemetry">
-      <div class="nav-section-label" style="padding:0 0 0.35rem;">SYSTEM TELEMETRY</div>
+      <div class="nav-section-label">SYSTEM TELEMETRY</div>
       @if (health(); as h) {
         <div class="tel-row">
           <span>API</span>
@@ -148,47 +170,66 @@
   </aside>
 
   <div class="lte-main">
-    <header class="lte-navbar">
-      <div class="navbar-left">
-        <button
-          type="button"
-          class="menu-toggle-btn"
-          aria-label="Toggle Menu"
-          (click)="toggleSidebarMode()"
-        >
-          ☰
-        </button>
-
-        <a routerLink="/" class="mobile-brand brand-link" title="Go to Live Scanner Home">
-          <span class="brand-mark sm">A</span>
-          <span class="mobile-title">ai_anpr_system</span>
-        </a>
-
-        <div class="desktop-crumbs">
-          <a routerLink="/" class="crumb-home">Home</a>
-          <span>/</span>
-          <span>ANPR Portal</span>
+    <header class="lte-header-shell">
+      <div class="lte-top-notice">
+        <div class="notice-learning">
+          <span class="notice-pill">LEARNING PORTAL</span>
+          <span><strong>THIS PORTAL IS FOR LEARNING PURPOSES ONLY</strong> — AI Forward Software Engineer - Rohit Jain</span>
+        </div>
+        <div class="notice-owner">
+          <span>Owned &amp; Built by</span>
+          <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener">Rohit Jain</a>
+          <span class="notice-dot">•</span>
+          <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener" class="mono">https://rohitjain-resume.vercel.app/</a>
         </div>
       </div>
 
-      <div class="navbar-right">
-        <button type="button" class="nav-pill-btn" (click)="guideModal.open()">
-          Guide (EN/HI)
-        </button>
-
-        @if (health(); as h) {
-          <span class="status-chip hide-xs" [class.ok]="h.onnx_model_loaded" [class.warn]="!h.onnx_model_loaded">
-            ONNX {{ h.onnx_model_loaded ? 'OK' : 'WAIT' }}
-          </span>
-        }
-
-        @if (auth.isAuthenticated()) {
-          <button type="button" class="nav-pill-btn admin" (click)="auth.logout(false)">
-            Admin · Out
+      <div class="lte-navbar">
+        <div class="navbar-left">
+          <button
+            type="button"
+            class="menu-toggle-btn"
+            aria-label="Toggle Menu"
+            (click)="toggleSidebarMode()"
+          >
+            ☰
           </button>
-        } @else {
-          <a routerLink="/login" class="nav-pill-btn primary">Login</a>
-        }
+
+          <a routerLink="/" class="mobile-brand brand-link" title="Go to Live Scanner Home">
+            <span class="brand-mark sm">A</span>
+            <span class="mobile-title">ai_anpr_system</span>
+          </a>
+
+          <div class="desktop-crumbs">
+            <a routerLink="/" class="crumb-home">Home</a>
+            <span>/</span>
+            <span>{{ auth.isAuthenticated() ? 'Admin Console' : 'Guest ANPR Portal' }}</span>
+          </div>
+        </div>
+
+        <div class="navbar-right">
+          <span class="status-chip hide-xs" [class.ok]="auth.isAuthenticated()" [class.info]="!auth.isAuthenticated()">
+            {{ auth.isAuthenticated() ? 'ADMIN' : 'GUEST' }}
+          </span>
+
+          <button type="button" class="nav-pill-btn" (click)="guideModal.open()">
+            Guide (EN/HI)
+          </button>
+
+          @if (health(); as h) {
+            <span class="status-chip hide-xs" [class.ok]="h.onnx_model_loaded" [class.warn]="!h.onnx_model_loaded">
+              ONNX {{ h.onnx_model_loaded ? 'OK' : 'WAIT' }}
+            </span>
+          }
+
+          @if (auth.isAuthenticated()) {
+            <button type="button" class="nav-pill-btn admin" (click)="auth.logout(false)">
+              Sign Out
+            </button>
+          } @else {
+            <a routerLink="/login" class="nav-pill-btn primary">Login</a>
+          }
+        </div>
       </div>
     </header>
 
@@ -219,10 +260,11 @@
 
     <footer class="lte-footer">
       <div class="footer-learning">
-        <strong>THIS PORTAL IS FOR LEARNING PURPOSES ONLY</strong> — AI Forward Software Engineer - Rohit Jain
+        <span class="notice-pill">LEARNING PORTAL</span>
+        <span><strong>THIS PORTAL IS FOR LEARNING PURPOSES ONLY</strong> — AI Forward Software Engineer - Rohit Jain</span>
       </div>
       <div class="footer-owner">
-        Owned &amp; Built by
+        <span>Owned &amp; Built by</span>
         <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener">Rohit Jain</a>
         <span class="footer-dot">•</span>
         <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener" class="mono">https://rohitjain-resume.vercel.app/</a>
@@ -231,7 +273,7 @@
   </div>
 
   <nav class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
-    @for (item of bottomNavItems; track item.path) {
+    @for (item of bottomNavItems(); track item.path) {
       <a
         class="bottom-nav-item"
         [routerLink]="item.path"

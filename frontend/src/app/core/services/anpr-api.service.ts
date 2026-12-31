@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, from, map, of, switchMap } from 'rxjs';
+import { Observable, from, of } from 'rxjs';
 import {
   AdminUserRecord,
   AuditLogsResponse,
@@ -49,15 +49,33 @@ export class AnprApiService {
   private readonly httpScheme = this.isHttps ? 'https' : 'http';
   private readonly wsScheme = this.isHttps ? 'wss' : 'ws';
 
+  private normalizeCustomOrigin(raw: string | null): string | null {
+    if (typeof window === 'undefined' || !raw) return null;
+    const cleaned = raw.trim().replace(/\/+$/, '');
+    if (!cleaned) return null;
+    if (this.isPublicHost && cleaned === window.location.origin) {
+      return null;
+    }
+    return cleaned;
+  }
+
   private readCustomOrigin(): string | null {
     if (typeof window === 'undefined') return null;
     const qp = new URLSearchParams(window.location.search).get('apiUrl');
     if (qp) {
-      const cleaned = qp.replace(/\/+$/, '');
-      localStorage.setItem('ai_anpr_api_origin', cleaned);
-      return cleaned;
+      const normalized = this.normalizeCustomOrigin(qp);
+      if (normalized) {
+        localStorage.setItem('ai_anpr_api_origin', normalized);
+      } else {
+        localStorage.removeItem('ai_anpr_api_origin');
+      }
+      return normalized;
     }
-    return localStorage.getItem('ai_anpr_api_origin');
+    const stored = this.normalizeCustomOrigin(localStorage.getItem('ai_anpr_api_origin'));
+    if (!stored) {
+      localStorage.removeItem('ai_anpr_api_origin');
+    }
+    return stored;
   }
 
   private customApiOrigin = this.readCustomOrigin();
@@ -90,6 +108,9 @@ export class AnprApiService {
   }
 
   get mlBase(): string {
+    if (this.customApiOrigin) {
+      return `${this.customApiOrigin.replace(/:7002$/, ':7005')}/api/ml`;
+    }
     return `${this.httpScheme}://${this.host}:7005/api/ml`;
   }
 
@@ -102,15 +123,15 @@ export class AnprApiService {
   }
 
   setCustomApiOrigin(origin: string): void {
-    const cleaned = origin.trim().replace(/\/+$/, '');
+    const normalized = this.normalizeCustomOrigin(origin);
     if (typeof window !== 'undefined') {
-      if (cleaned) {
-        localStorage.setItem('ai_anpr_api_origin', cleaned);
+      if (normalized) {
+        localStorage.setItem('ai_anpr_api_origin', normalized);
       } else {
         localStorage.removeItem('ai_anpr_api_origin');
       }
     }
-    this.customApiOrigin = cleaned || null;
+    this.customApiOrigin = normalized;
   }
 
   getHealth(): Observable<HealthResponse> {
@@ -187,7 +208,8 @@ export class AnprApiService {
     search = '',
     inputType = '',
     limit = 50,
-    offset = 0
+    offset = 0,
+    guardrailStatus = ''
   ): Observable<PlatesListResponse> {
     let params = new HttpParams().set('limit', limit).set('offset', offset);
     if (search.trim()) {
@@ -195,6 +217,9 @@ export class AnprApiService {
     }
     if (inputType.trim()) {
       params = params.set('input_type', inputType.trim());
+    }
+    if (guardrailStatus.trim()) {
+      params = params.set('guardrail_status', guardrailStatus.trim());
     }
     return this.http.get<PlatesListResponse>(`${this.apiBase}/plates`, { params });
   }
@@ -207,6 +232,18 @@ export class AnprApiService {
 
   getDashboardStats(): Observable<DashboardStatsResponse> {
     return this.http.get<DashboardStatsResponse>(`${this.apiBase}/dashboard/stats`);
+  }
+
+  getPlateImageUrl(plate: { image_url?: string | null }): string | null {
+    const raw = (plate?.image_url || '').trim();
+    if (!raw) return null;
+    if (/^(https?:|data:|blob:)/i.test(raw)) {
+      return raw;
+    }
+    if (raw.startsWith('/')) {
+      return `${this.activeApiOrigin}${raw}`;
+    }
+    return `${this.activeApiOrigin}/${raw}`;
   }
 
   getModelConfig(): Observable<ModelConfig> {
@@ -306,22 +343,6 @@ export class AnprApiService {
   }
 
   downloadModelZip(modelType: ModelDownloadType): Observable<HttpResponse<Blob>> {
-    if (this.useCloudStandalone && (modelType === 'onnx' || modelType === 'all')) {
-      return this.http
-        .get('/models/plate_detector.onnx', { responseType: 'blob', observe: 'response' })
-        .pipe(
-          map(
-            (r) =>
-              new HttpResponse<Blob>({
-                body: r.body,
-                headers: r.headers,
-                status: r.status,
-                statusText: r.statusText,
-                url: r.url ?? undefined,
-              })
-          )
-        );
-    }
     return this.http.get(`${this.apiBase}/admin/ml/download/${modelType}`, {
       responseType: 'blob',
       observe: 'response',
@@ -335,25 +356,6 @@ export class AnprApiService {
     plateHint = '',
     split: 'train' | 'val' = 'train'
   ): Observable<{ added: number; filename: string; split: string; auto_detected_bbox: boolean }> {
-    if (this.useCloudStandalone) {
-      return this.http
-        .post<{ added: number; task: string }>(`${this.apiBase}/admin/ml/domain-samples-image`, {
-          domain_preset: domainPreset,
-          input_mode: inputMode,
-          plate_hint: plateHint,
-          split,
-        })
-        .pipe(
-          switchMap(() =>
-            of({
-              added: 1,
-              filename: `cloud_${domainPreset}_${inputMode}.jpg`,
-              split,
-              auto_detected_bbox: true,
-            })
-          )
-        );
-    }
     const form = new FormData();
     form.append('file', file, file instanceof File ? file.name : `camera_${Date.now()}.jpg`);
     form.append('domain_preset', domainPreset);
@@ -374,14 +376,6 @@ export class AnprApiService {
     frameStep = 15,
     maxFrames = 20
   ): Observable<{ frames_extracted: number; preset: string }> {
-    if (this.useCloudStandalone) {
-      return this.http
-        .post<{ frames_extracted: number }>(`${this.apiBase}/admin/ml/domain-samples-video`, {
-          domain_preset: domainPreset,
-          filename: file.name,
-        })
-        .pipe(switchMap((r) => of({ frames_extracted: r.frames_extracted || 1, preset: domainPreset })));
-    }
     const form = new FormData();
     form.append('file', file);
     form.append('domain_preset', domainPreset);
@@ -455,8 +449,9 @@ export class AnprApiService {
       cfg.hyperparameters,
       cfg.guardrails
     );
-    if (save) {
-      await this.persistCloudDetections(result);
+    if (save && result.detections.length > 0) {
+      const snap = await this.buildCloudSnapshotDataUrl(file, result);
+      await this.persistCloudDetections(result, snap);
     }
     return result;
   }
@@ -475,13 +470,63 @@ export class AnprApiService {
       cfg.hyperparameters,
       cfg.guardrails
     );
-    if (save) {
-      await this.persistCloudDetections(result);
+    if (save && result.detections.length > 0) {
+      const snap = await this.buildCloudSnapshotDataUrl(dataUrl, result);
+      await this.persistCloudDetections(result, snap);
     }
     return result;
   }
 
-  private async persistCloudDetections(result: DetectImageResponse): Promise<void> {
+  private async buildCloudSnapshotDataUrl(
+    source: Blob | string,
+    result: DetectImageResponse
+  ): Promise<string | null> {
+    try {
+      let bitmap: ImageBitmap;
+      if (typeof source === 'string') {
+        const res = await fetch(source);
+        bitmap = await createImageBitmap(await res.blob());
+      } else {
+        bitmap = await createImageBitmap(source);
+      }
+      const maxW = 720;
+      const scale = bitmap.width > maxW ? maxW / bitmap.width : 1;
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        return null;
+      }
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+
+      const sx = w / Math.max(1, result.frame_width || w);
+      const sy = h / Math.max(1, result.frame_height || h);
+      for (const det of result.detections) {
+        const bx = det.bbox.x1 * sx;
+        const by = det.bbox.y1 * sy;
+        const bw = (det.bbox.x2 - det.bbox.x1) * sx;
+        const bh = (det.bbox.y2 - det.bbox.y1) * sy;
+        if (bw > 2 && bh > 2) {
+          ctx.strokeStyle = det.is_flagged ? '#f59e0b' : '#10b981';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(bx, by, bw, bh);
+        }
+      }
+      return canvas.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return null;
+    }
+  }
+
+  private async persistCloudDetections(
+    result: DetectImageResponse,
+    snapshotDataUrl: string | null = null
+  ): Promise<void> {
     let saved = 0;
     for (const det of result.detections) {
       try {
@@ -495,6 +540,7 @@ export class AnprApiService {
             input_type: det.input_type,
             is_flagged: det.is_flagged,
             guardrail_status: det.guardrail_status,
+            image_data_url: snapshotDataUrl,
           }),
         });
         if (resp.ok) {
@@ -502,6 +548,7 @@ export class AnprApiService {
           if (body.saved && body.record) {
             det.saved = true;
             det.plate_id = body.record.id;
+            det.image_url = body.record.image_url ?? null;
             det.detected_at = body.record.detected_at;
             saved++;
           } else if (body.duplicate) {
@@ -558,7 +605,8 @@ export class AnprApiService {
             cfg.hyperparameters,
             cfg.guardrails
           );
-          await this.persistCloudDetections(res);
+          const snap = res.detections.length > 0 ? await this.buildCloudSnapshotDataUrl(dataUrl, res) : null;
+          await this.persistCloudDetections(res, snap);
           job.detections_saved += res.saved_count;
           for (const d of res.detections) {
             if (d.saved) seen.add(d.plate_number);

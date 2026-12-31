@@ -29,6 +29,7 @@ class PlateDetectionItem(BaseModel):
     is_duplicate: bool = False
     saved: bool = False
     plate_id: int | None = None
+    image_url: str | None = None
     camera_source: str = "web"
     input_type: InputType = "image"
     detected_at: datetime | None = None
@@ -80,6 +81,7 @@ class DetectedPlateRecord(BaseModel):
     is_flagged: bool
     guardrail_status: str
     detected_at: datetime
+    image_url: str | None = None
 
 
 class PlatesListResponse(BaseModel):

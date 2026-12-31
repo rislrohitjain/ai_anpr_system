@@ -392,10 +392,15 @@ async def process_frame(request: Request) -> DetectImageResponse:
     return DetectImageResponse(app_name=settings.APP_NAME, **result)
 
 
+def _plate_snapshot_path(plate_id: int) -> Path:
+    return settings.upload_path / "plate_snapshots" / f"plate_{plate_id}.jpg"
+
+
 @app.get("/api/plates", response_model=PlatesListResponse)
 async def list_plates(
     search: str | None = Query(default=None),
     input_type: str | None = Query(default=None),
+    guardrail_status: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db_session),
@@ -406,8 +411,27 @@ async def list_plates(
         input_type=input_type,
         limit=limit,
         offset=offset,
+        guardrail_status=guardrail_status,
     )
+    for item in items:
+        if _plate_snapshot_path(item.id).exists():
+            item.image_url = f"/api/plates/{item.id}/image"
     return PlatesListResponse(items=items, total_count=total, limit=limit, offset=offset)
+
+
+@app.get("/api/plates/{plate_id}/image")
+async def get_plate_image(plate_id: int) -> FileResponse:
+    snap = _plate_snapshot_path(plate_id)
+    if not snap.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Snapshot image not found for Plate ID {plate_id}.",
+        )
+    return FileResponse(
+        path=str(snap),
+        media_type="image/jpeg",
+        filename=f"plate_{plate_id}.jpg",
+    )
 
 
 @app.delete("/api/plates/{plate_id}")
@@ -419,6 +443,7 @@ async def delete_plate(
     deleted = await StoredProcedureRepository.delete_plate(session, plate_id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Plate ID {plate_id} not found.")
+    _plate_snapshot_path(plate_id).unlink(missing_ok=True)
     return {"deleted": True, "plate_id": plate_id}
 
 

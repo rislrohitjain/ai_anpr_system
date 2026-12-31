@@ -14,6 +14,7 @@ import cv2
 import httpx
 import numpy as np
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal
 from app.guardrails import GuardrailService
 from app.model_manager import ModelManager
@@ -21,6 +22,57 @@ from app.schemas import BoundingBox, InputType, PlateDetectionItem
 from app.sp_repository import StoredProcedureRepository
 
 OCR_ALLOWLIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
+def _save_plate_snapshot_sync(
+    img: np.ndarray,
+    plate_id: int,
+    bbox: dict[str, int],
+    plate_text: str,
+    is_flagged: bool,
+) -> Path | None:
+    """Save an annotated JPEG snapshot for a persisted plate detection."""
+    if img is None or img.size == 0:
+        return None
+    snap_dir = get_settings().upload_path / "plate_snapshots"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    target = snap_dir / f"plate_{plate_id}.jpg"
+
+    canvas = img.copy()
+    h, w = canvas.shape[:2]
+    x1 = max(0, min(w - 1, int(bbox.get("x1", 0))))
+    y1 = max(0, min(h - 1, int(bbox.get("y1", 0))))
+    x2 = max(0, min(w, int(bbox.get("x2", 0))))
+    y2 = max(0, min(h, int(bbox.get("y2", 0))))
+
+    if x2 > x1 and y2 > y1:
+        color = (0, 180, 255) if is_flagged else (16, 185, 129)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 3)
+        label = plate_text or "PLATE"
+        cv2.putText(
+            canvas,
+            label,
+            (x1, max(24, y1 - 8)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.75,
+            color,
+            2,
+            cv2.LINE_AA,
+        )
+
+    if w > 1280:
+        scale = 1280.0 / w
+        canvas = cv2.resize(
+            canvas,
+            (1280, max(1, int(round(h * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+
+    ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+    if not ok:
+        return None
+    target.write_bytes(encoded.tobytes())
+    return target
 
 
 def decode_image_bytes(image_bytes: bytes) -> np.ndarray:
@@ -479,6 +531,7 @@ async def infer_and_persist_frame(
         is_dup = False
         saved = False
         plate_id: int | None = None
+        image_url: str | None = None
         detected_at = None
 
         if evaluation.accepted:
@@ -506,6 +559,16 @@ async def infer_and_persist_frame(
                     saved_count += 1
                     plate_id = record.id
                     detected_at = record.detected_at
+                    snap_path = await asyncio.to_thread(
+                        _save_plate_snapshot_sync,
+                        img,
+                        record.id,
+                        det["bbox"],
+                        evaluation.sanitized_plate,
+                        evaluation.is_flagged,
+                    )
+                    if snap_path is not None:
+                        image_url = f"/api/plates/{record.id}/image"
                 else:
                     notes.append(f"Duplicate suppressed for {evaluation.sanitized_plate} ({dedupe_sec}s window).")
         else:
@@ -525,6 +588,7 @@ async def infer_and_persist_frame(
                 is_duplicate=is_dup,
                 saved=saved,
                 plate_id=plate_id,
+                image_url=image_url,
                 camera_source=camera_source,
                 input_type=input_type,
                 detected_at=detected_at,

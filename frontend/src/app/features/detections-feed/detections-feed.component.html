@@ -33,27 +33,62 @@
         <span class="kpi-label">Avg Conf</span>
         <strong class="kpi-value">{{ (s.avg_confidence * 100).toFixed(1) }}%</strong>
       </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Flagged</span>
+      <button
+        type="button"
+        class="kpi-card kpi-action"
+        [class.kpi-selected]="guardrailStatus() === 'FLAGGED'"
+        title="Toggle Flagged detections filter"
+        (click)="toggleFlaggedQuickFilter()"
+      >
+        <span class="kpi-label">Flagged (Filter)</span>
         <strong class="kpi-value warn">{{ s.flagged_detections }}</strong>
-      </div>
+      </button>
     </div>
   }
 
   <div class="card filter-bar">
-    <input
-      type="search"
-      placeholder="Search plate number or camera source..."
-      [ngModel]="search()"
-      (ngModelChange)="onSearchChange($event)"
-    />
-    <select [ngModel]="inputType()" (ngModelChange)="onTypeChange($event)">
-      <option value="">All Input Types</option>
-      <option value="camera">Camera</option>
-      <option value="image">Photo</option>
-      <option value="handwritten">Handwritten</option>
-      <option value="video">Video</option>
-    </select>
+    <label class="filter-field">
+      <span>Search Plate / Source</span>
+      <input
+        type="search"
+        placeholder="Search plate number or camera source..."
+        [ngModel]="search()"
+        (ngModelChange)="onSearchChange($event)"
+      />
+    </label>
+
+    <label class="filter-field">
+      <span>Input Type</span>
+      <select [ngModel]="inputType()" (ngModelChange)="onTypeChange($event)">
+        <option value="">All Input Types</option>
+        <option value="camera">Camera</option>
+        <option value="image">Photo</option>
+        <option value="handwritten">Handwritten</option>
+        <option value="video">Video</option>
+      </select>
+    </label>
+
+    <label class="filter-field">
+      <span>Guardrail Status</span>
+      <select
+        aria-label="Filter by Guardrail Status"
+        [ngModel]="guardrailStatus()"
+        (ngModelChange)="onGuardrailChange($event)"
+      >
+        <option value="">All Guardrail Statuses</option>
+        <option value="PASSED">PASSED (Verified Clean)</option>
+        <option value="FLAGGED">All Flagged</option>
+        <option value="FLAGGED_FORMAT">FLAGGED_FORMAT</option>
+        <option value="FLAGGED_LOW_CONF">FLAGGED_LOW_CONF</option>
+        <option value="FLAGGED_FORMAT_LOW_CONF">FLAGGED_FORMAT_LOW_CONF</option>
+      </select>
+    </label>
+
+    @if (search() || inputType() || guardrailStatus()) {
+      <button type="button" class="btn btn-secondary reset-btn" (click)="clearFilters()">
+        Reset
+      </button>
+    }
   </div>
 
   @if (errorMessage()) {
@@ -81,15 +116,24 @@
             <span>Src: {{ row.camera_source }}</span>
             <span>{{ row.detected_at | date: 'short' }}</span>
           </div>
-          @if (auth.isAuthenticated()) {
-            <button type="button" class="btn btn-danger del-btn" (click)="deleteRecord(row.id)">
-              Delete
-            </button>
-          } @else {
-            <a routerLink="/login" class="btn btn-secondary del-btn" style="text-decoration:none">
-              Admin Login to Delete
-            </a>
-          }
+          <div class="card-row-actions">
+            @if (resolvePlateImageUrl(row)) {
+              <button type="button" class="btn btn-secondary sm-btn" (click)="openImagePopup(row)">
+                View Image
+              </button>
+            } @else {
+              <span class="muted-tag">No Image</span>
+            }
+            @if (auth.isAuthenticated()) {
+              <button type="button" class="btn btn-danger sm-btn" (click)="deleteRecord(row.id)">
+                Delete
+              </button>
+            } @else {
+              <a routerLink="/login" class="btn btn-secondary sm-btn" style="text-decoration:none">
+                Admin Login to Delete
+              </a>
+            }
+          </div>
         </article>
       }
     </div>
@@ -104,6 +148,7 @@
             <th>Camera Source</th>
             <th>Input Type</th>
             <th>Guardrail Status</th>
+            <th>Image</th>
             <th>Detected At</th>
             <th>Action</th>
           </tr>
@@ -121,6 +166,19 @@
                   {{ row.guardrail_status }}
                 </span>
               </td>
+              <td>
+                @if (resolvePlateImageUrl(row)) {
+                  <button
+                    type="button"
+                    class="img-link-btn"
+                    (click)="openImagePopup(row)"
+                  >
+                    View Image
+                  </button>
+                } @else {
+                  <span class="muted-tag">—</span>
+                }
+              </td>
               <td>{{ row.detected_at | date: 'medium' }}</td>
               <td>
                 @if (auth.isAuthenticated()) {
@@ -137,6 +195,73 @@
           }
         </tbody>
       </table>
+    </div>
+  }
+
+  @if (selectedImagePlate(); as plate) {
+    <div class="image-modal-backdrop" (click)="closeImagePopup()">
+      <div
+        class="image-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="'Captured image for plate ' + plate.plate_number"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="image-modal-head">
+          <div class="image-modal-title">
+            <span class="plate-badge">{{ plate.plate_number }}</span>
+            <span class="status-chip" [class.ok]="!plate.is_flagged" [class.warn]="plate.is_flagged">
+              {{ plate.guardrail_status }}
+            </span>
+            <span class="modal-meta mono">#{{ plate.id }} · {{ (plate.confidence * 100).toFixed(1) }}%</span>
+          </div>
+          <button
+            type="button"
+            class="modal-close-btn"
+            aria-label="Close image popup"
+            (click)="closeImagePopup()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="image-modal-meta">
+          <span>Source: <strong>{{ plate.camera_source }}</strong></span>
+          <span>Type: <strong>{{ plate.input_type }}</strong></span>
+          <span>Captured: <strong>{{ plate.detected_at | date: 'medium' }}</strong></span>
+        </div>
+
+        <div class="image-modal-body">
+          @if (!imageLoadError()) {
+            <img
+              [src]="resolvePlateImageUrl(plate)"
+              [alt]="'Captured snapshot for ' + plate.plate_number"
+              (error)="imageLoadError.set(true)"
+            />
+          } @else {
+            <div class="alert-banner">
+              Snapshot image could not be loaded (it may have expired in serverless temporary storage).
+            </div>
+          }
+        </div>
+
+        <div class="image-modal-footer">
+          @if (resolvePlateImageUrl(plate); as imgUrl) {
+            <a
+              [href]="imgUrl"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-secondary sm-btn"
+              style="text-decoration:none"
+            >
+              Open in New Tab ↗
+            </a>
+          }
+          <button type="button" class="btn btn-primary sm-btn" (click)="closeImagePopup()">
+            Close
+          </button>
+        </div>
+      </div>
     </div>
   }
 </section>

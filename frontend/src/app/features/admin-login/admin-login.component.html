@@ -1,5 +1,5 @@
 <section class="login-shell">
-  <div class="login-layout">
+  <div class="login-layout" [class.guest-single-col]="!auth.isAuthenticated()">
     <div class="card login-card">
       <div class="login-head">
         <div class="lock-badge">OTP</div>
@@ -127,23 +127,29 @@
         </form>
       }
 
-      <div class="swagger-bar">
-        <div>
-          <strong>API Documentation (Swagger)</strong>
-          <div class="swagger-url mono">{{ api.swaggerUrl }}</div>
+      @if (auth.isAuthenticated()) {
+        <div class="swagger-bar">
+          <div>
+            <strong>API Documentation (Swagger)</strong>
+            <div class="swagger-url mono">{{ api.swaggerUrl }}</div>
+          </div>
+          <div class="swagger-links">
+            <a [href]="api.swaggerUrl" target="_blank" rel="noopener" class="btn btn-info sm-btn">
+              Open Swagger UI
+            </a>
+            <a [href]="api.openApiUrl" target="_blank" rel="noopener" class="btn btn-secondary sm-btn">
+              OpenAPI JSON
+            </a>
+          </div>
         </div>
-        <div class="swagger-links">
-          <a [href]="api.swaggerUrl" target="_blank" rel="noopener" class="btn btn-info sm-btn">
-            Open Swagger UI
-          </a>
-          <a [href]="api.openApiUrl" target="_blank" rel="noopener" class="btn btn-secondary sm-btn">
-            OpenAPI JSON
-          </a>
+      } @else {
+        <div class="swagger-locked-note">
+          Sign in as Admin to unlock Swagger API Documentation, OpenAPI JSON, Detections Feed menu &amp; All 35 API Endpoints.
         </div>
-      </div>
+      }
 
       <div class="guest-footer">
-        <span>Only scanning or checking live plates?</span>
+        <span>Only scanning live camera or uploading media?</span>
         <div class="guest-links">
           <a routerLink="/" class="link-btn">Continue as Guest</a>
           <button
@@ -157,61 +163,63 @@
       </div>
     </div>
 
-    <div class="card card-info endpoints-card">
-      <div class="endpoints-head">
-        <div>
-          <h2>All API Endpoints ({{ filteredEndpoints().length }})</h2>
-          <p class="subtitle">Live REST &amp; WebSocket endpoints · Base: <code class="mono">{{ api.activeApiOrigin }}</code></p>
+    @if (auth.isAuthenticated()) {
+      <div class="card card-info endpoints-card">
+        <div class="endpoints-head">
+          <div>
+            <h2>All API Endpoints ({{ filteredEndpoints().length }})</h2>
+            <p class="subtitle">Live REST &amp; WebSocket endpoints · Base: <code class="mono">{{ api.activeApiOrigin }}</code></p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-secondary sm-btn"
+            (click)="showEndpointCatalog.set(!showEndpointCatalog())"
+          >
+            {{ showEndpointCatalog() ? 'Hide List' : 'Show List' }}
+          </button>
         </div>
-        <button
-          type="button"
-          class="btn btn-secondary sm-btn"
-          (click)="showEndpointCatalog.set(!showEndpointCatalog())"
-        >
-          {{ showEndpointCatalog() ? 'Hide List' : 'Show List' }}
-        </button>
+
+        @if (showEndpointCatalog()) {
+          <div class="endpoint-filters">
+            @for (cat of ['All', 'Auth', 'Inference & Plates', 'Admin Config', 'ML Studio']; track cat) {
+              <button
+                type="button"
+                class="filter-pill"
+                [class.active]="endpointFilter() === cat"
+                (click)="endpointFilter.set($any(cat))"
+              >
+                {{ cat }}
+              </button>
+            }
+          </div>
+
+          <div class="endpoints-list">
+            @for (ep of filteredEndpoints(); track ep.method + ep.path) {
+              <div class="endpoint-row">
+                <div class="ep-left">
+                  <span
+                    class="method-badge mono"
+                    [class.get]="ep.method === 'GET'"
+                    [class.post]="ep.method === 'POST'"
+                    [class.put]="ep.method === 'PUT'"
+                    [class.del]="ep.method === 'DELETE'"
+                    [class.ws]="ep.method === 'WS'"
+                  >
+                    {{ ep.method }}
+                  </span>
+                  <code class="ep-path mono">{{ ep.path }}</code>
+                </div>
+                <div class="ep-right">
+                  <span class="ep-summary">{{ ep.summary }}</span>
+                  <span class="status-chip" [class.ok]="ep.access === 'Public'" [class.warn]="ep.access !== 'Public'">
+                    {{ ep.access }}
+                  </span>
+                </div>
+              </div>
+            }
+          </div>
+        }
       </div>
-
-      @if (showEndpointCatalog()) {
-        <div class="endpoint-filters">
-          @for (cat of ['All', 'Auth', 'Inference & Plates', 'Admin Config', 'ML Studio']; track cat) {
-            <button
-              type="button"
-              class="filter-pill"
-              [class.active]="endpointFilter() === cat"
-              (click)="endpointFilter.set($any(cat))"
-            >
-              {{ cat }}
-            </button>
-          }
-        </div>
-
-        <div class="endpoints-list">
-          @for (ep of filteredEndpoints(); track ep.method + ep.path) {
-            <div class="endpoint-row">
-              <div class="ep-left">
-                <span
-                  class="method-badge mono"
-                  [class.get]="ep.method === 'GET'"
-                  [class.post]="ep.method === 'POST'"
-                  [class.put]="ep.method === 'PUT'"
-                  [class.del]="ep.method === 'DELETE'"
-                  [class.ws]="ep.method === 'WS'"
-                >
-                  {{ ep.method }}
-                </span>
-                <code class="ep-path mono">{{ ep.path }}</code>
-              </div>
-              <div class="ep-right">
-                <span class="ep-summary">{{ ep.summary }}</span>
-                <span class="status-chip" [class.ok]="ep.access === 'Public'" [class.warn]="ep.access !== 'Public'">
-                  {{ ep.access }}
-                </span>
-              </div>
-            </div>
-          }
-        </div>
-      }
-    </div>
+    }
   </div>
 </section>

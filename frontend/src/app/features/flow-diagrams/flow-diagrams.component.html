@@ -1,0 +1,90 @@
+<section class="flows-page">
+  <div class="page-head">
+    <div>
+      <h1>Project Usage Flow Diagrams (Local)</h1>
+      <p class="subtitle">Visual end-to-end architecture for Live Video, Photo/Video Upload, Handwritten Plates &amp; Admin Model Studio</p>
+    </div>
+    <span class="status-chip info">Local Reference Mode</span>
+  </div>
+
+  <div class="flow-filters">
+    <button type="button" class="filter-btn" [class.active]="selectedFilter() === 'all'" (click)="selectedFilter.set('all')">
+      All Flows (4)
+    </button>
+    <button type="button" class="filter-btn" [class.active]="selectedFilter() === 'live'" (click)="selectedFilter.set('live')">
+      1. Live Video / Camera
+    </button>
+    <button type="button" class="filter-btn" [class.active]="selectedFilter() === 'upload'" (click)="selectedFilter.set('upload')">
+      2. Upload Video &amp; Photo
+    </button>
+    <button type="button" class="filter-btn" [class.active]="selectedFilter() === 'handwritten'" (click)="selectedFilter.set('handwritten')">
+      3. Handwritten &amp; Stickers
+    </button>
+    <button type="button" class="filter-btn" [class.active]="selectedFilter() === 'admin'" (click)="selectedFilter.set('admin')">
+      4. Admin OTP &amp; Model Studio
+    </button>
+  </div>
+
+  <div class="diagrams-stack">
+    @for (diag of visibleDiagrams(); track diag.id) {
+      <article class="card" [ngClass]="diag.cardClass">
+        <div class="diag-head">
+          <div>
+            <div class="diag-num">FLOW {{ diag.number }}</div>
+            <h2>{{ diag.title }}</h2>
+            <p class="diag-summary">{{ diag.summary }}</p>
+          </div>
+          <a
+            [routerLink]="diag.route"
+            [queryParams]="diag.queryParams || {}"
+            class="btn btn-primary cta-link"
+          >
+            {{ diag.ctaLabel }} →
+          </a>
+        </div>
+
+        <div class="pipeline-track">
+          @for (s of diag.steps; track s.step; let last = $last) {
+            <button
+              type="button"
+              class="flow-node"
+              [class.selected]="activeDetail() === diag.id + '-' + s.step"
+              (click)="toggleDetail(diag.id + '-' + s.step)"
+            >
+              <div class="node-top">
+                <span class="step-circle">{{ s.step }}</span>
+                <span
+                  class="node-badge"
+                  [class.primary]="s.tone === 'primary'"
+                  [class.info]="s.tone === 'info'"
+                  [class.success]="s.tone === 'success'"
+                  [class.warning]="s.tone === 'warning'"
+                >
+                  {{ s.badge }}
+                </span>
+              </div>
+              <div class="node-title">{{ s.title }}</div>
+              <div class="node-sub">{{ s.subtitle }}</div>
+            </button>
+
+            @if (!last) {
+              <div class="flow-arrow" aria-hidden="true">
+                <span class="arrow-desktop">➔</span>
+                <span class="arrow-mobile">⬇</span>
+              </div>
+            }
+          }
+        </div>
+
+        <div class="branch-grid">
+          @for (b of diag.branches; track b.label) {
+            <div class="branch-card">
+              <strong>{{ b.label }}:</strong>
+              <span>{{ b.detail }}</span>
+            </div>
+          }
+        </div>
+      </article>
+    }
+  </div>
+</section>

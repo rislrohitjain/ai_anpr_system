@@ -1,3 +1,4 @@
+@if (auth.isAuthenticated()) {
 <section class="admin-page">
   <div class="page-head">
     <div>
@@ -32,6 +33,9 @@
     </button>
     <button type="button" class="tab-btn" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit'); loadAuditLogs()">
       Audit Logs
+    </button>
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'apis'" (click)="activeTab.set('apis')">
+      API Docs ({{ apiEndpoints.length }})
     </button>
   </div>
 
@@ -638,4 +642,79 @@
       }
     </div>
   }
+
+  @if (activeTab() === 'apis') {
+    <div class="card card-info apis-card">
+      <div class="swagger-bar">
+        <div>
+          <strong>API Documentation (Swagger)</strong>
+          <div class="swagger-url mono">{{ api.swaggerUrl }}</div>
+        </div>
+        <div class="swagger-links">
+          <a [href]="api.swaggerUrl" target="_blank" rel="noopener" class="btn btn-info" style="text-decoration:none;">
+            Open Swagger UI
+          </a>
+          <a [href]="api.openApiUrl" target="_blank" rel="noopener" class="btn btn-secondary" style="text-decoration:none;">
+            OpenAPI JSON
+          </a>
+        </div>
+      </div>
+
+      <div class="endpoints-head">
+        <div>
+          <h2>All API Endpoints ({{ filteredEndpoints().length }})</h2>
+          <p class="subtitle">Live REST &amp; WebSocket endpoints · Base: <code class="mono">{{ api.activeApiOrigin }}</code></p>
+        </div>
+        <div class="endpoint-filters">
+          @for (cat of ['All', 'Auth', 'Inference & Plates', 'Admin Config', 'ML Studio']; track cat) {
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="endpointFilter() === cat"
+              (click)="endpointFilter.set($any(cat))"
+            >
+              {{ cat }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="endpoints-list">
+        @for (ep of filteredEndpoints(); track ep.method + ep.path) {
+          <div class="endpoint-row">
+            <div class="ep-left">
+              <span
+                class="method-badge mono"
+                [class.get]="ep.method === 'GET'"
+                [class.post]="ep.method === 'POST'"
+                [class.put]="ep.method === 'PUT'"
+                [class.del]="ep.method === 'DELETE'"
+                [class.ws]="ep.method === 'WS'"
+              >
+                {{ ep.method }}
+              </span>
+              <code class="ep-path mono">{{ ep.path }}</code>
+            </div>
+            <div class="ep-right">
+              <span class="ep-summary">{{ ep.summary }}</span>
+              <span class="status-chip" [class.ok]="ep.access === 'Public'" [class.warn]="ep.access !== 'Public'">
+                {{ ep.access }}
+              </span>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  }
 </section>
+} @else {
+  <section class="card" style="max-width:560px;margin:2rem auto;text-align:center;">
+    <h2>Admin Access Required</h2>
+    <p class="subtitle">
+      Only authenticated Administrators can access Admin AI Studio &amp; Control.
+    </p>
+    <a routerLink="/login" [queryParams]="{ returnUrl: '/admin' }" class="btn btn-primary" style="text-decoration:none;margin-top:0.75rem;">
+      Go to Admin Mobile + OTP Login
+    </a>
+  </section>
+}

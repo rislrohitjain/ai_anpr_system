@@ -19,6 +19,7 @@ export interface PlateDetectionItem {
   is_duplicate: boolean;
   saved: boolean;
   plate_id?: number | null;
+  image_url?: string | null;
   camera_source: string;
   input_type: InputType;
   detected_at?: string | null;
@@ -63,6 +64,7 @@ export interface DetectedPlateRecord {
   is_flagged: boolean;
   guardrail_status: string;
   detected_at: string;
+  image_url?: string | null;
 }
 
 export interface PlatesListResponse {

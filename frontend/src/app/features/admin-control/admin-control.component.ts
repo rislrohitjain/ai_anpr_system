@@ -28,7 +28,7 @@ import { AuthService } from '../../core/services/auth.service';
   styleUrl: './admin-control.component.scss',
 })
 export class AdminControlComponent implements OnInit, OnDestroy {
-  private readonly api = inject(AnprApiService);
+  readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private domainCamStream: MediaStream | null = null;

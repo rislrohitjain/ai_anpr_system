@@ -93,6 +93,14 @@ export class AnprApiService {
     return `${this.httpScheme}://${this.host}:7005/api/ml`;
   }
 
+  get swaggerUrl(): string {
+    return `${this.activeApiOrigin}/docs`;
+  }
+
+  get openApiUrl(): string {
+    return `${this.activeApiOrigin}/openapi.json`;
+  }
+
   setCustomApiOrigin(origin: string): void {
     const cleaned = origin.trim().replace(/\/+$/, '');
     if (typeof window !== 'undefined') {

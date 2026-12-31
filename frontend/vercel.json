@@ -6,6 +6,14 @@
   "outputDirectory": "dist/frontend/browser",
   "rewrites": [
     {
+      "source": "/docs",
+      "destination": "/api/index?path=docs"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "/api/index?path=openapi.json"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index?path=$1"
     },

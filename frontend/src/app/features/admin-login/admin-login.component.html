@@ -1,143 +1,217 @@
 <section class="login-shell">
-  <div class="card login-card">
-    <div class="login-head">
-      <div class="lock-badge">OTP</div>
-      <div>
-        <h1>Admin Mobile + OTP Sign In</h1>
-        <p class="subtitle">Access Model Studio (Base / Domain Training, ONNX / GGUF), Guardrails &amp; Audit Logs</p>
+  <div class="login-layout">
+    <div class="card login-card">
+      <div class="login-head">
+        <div class="lock-badge">OTP</div>
+        <div>
+          <h1>Admin Mobile + OTP Sign In</h1>
+          <p class="subtitle">Access Model Studio (Base / Domain Training, ONNX / GGUF), Guardrails &amp; Audit Logs</p>
+        </div>
+      </div>
+
+      @if (statusMessage()) {
+        <div class="toast-banner">{{ statusMessage() }}</div>
+      }
+      @if (errorMessage()) {
+        <div class="alert-banner">{{ errorMessage() }}</div>
+      }
+
+      @if (step() === 'mobile') {
+        <div class="sample-panel">
+          <div class="sample-title">Sample Admin Logins (For Guests / Demo)</div>
+          <div class="sample-grid">
+            @for (acc of sampleAccounts; track acc.mobile) {
+              <div class="sample-item">
+                <div class="sample-info">
+                  <strong>{{ acc.label }}</strong>
+                  <span class="mono sample-num">{{ acc.mobile }}</span>
+                  <small>{{ acc.role }}</small>
+                </div>
+                <div class="sample-btns">
+                  <button
+                    type="button"
+                    class="btn btn-secondary sm-btn"
+                    [disabled]="isSubmitting()"
+                    (click)="selectSampleAndSendOtp(acc.mobile)"
+                  >
+                    Send OTP
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-primary sm-btn"
+                    [disabled]="isSubmitting()"
+                    (click)="instantSampleLogin(acc.mobile)"
+                  >
+                    1-Click Login
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <form class="login-form" (ngSubmit)="requestOtp()">
+          <label class="field">
+            <span>Or Enter Any Registered Admin Mobile Number</span>
+            <input
+              type="tel"
+              name="mobile"
+              inputmode="numeric"
+              autocomplete="tel"
+              [ngModel]="mobileNumber()"
+              (ngModelChange)="mobileNumber.set($event)"
+              placeholder="9876543210"
+              required
+            />
+          </label>
+
+          <button type="submit" class="btn btn-primary full-btn" [disabled]="isSubmitting()">
+            {{ isSubmitting() ? 'Generating OTP...' : 'Send 6-Digit OTP' }}
+          </button>
+        </form>
+      } @else {
+        <form class="login-form" (ngSubmit)="verifyOtp()">
+          <div class="otp-target">
+            <span>Verifying mobile: <strong class="mono">{{ mobileNumber() }}</strong></span>
+            @if (expiresInSec() > 0) {
+              <span class="status-chip info">{{ expiresInSec() }}s</span>
+            } @else {
+              <span class="status-chip warn">Expired</span>
+            }
+          </div>
+
+          @if (devOtpHint(); as hint) {
+            <div class="dev-otp-box">
+              <div>
+                <div class="dev-otp-title">Local Server OTP Preview</div>
+                <div class="dev-otp-code mono">{{ hint }}</div>
+              </div>
+              <button type="button" class="btn btn-secondary sm-btn" (click)="fillDevOtp()">
+                Auto-Fill
+              </button>
+            </div>
+          }
+
+          <label class="field">
+            <span>Enter 6-Digit OTP</span>
+            <input
+              type="text"
+              name="otp"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              class="mono otp-input"
+              [ngModel]="otpCode()"
+              (ngModelChange)="otpCode.set($event)"
+              placeholder="000000"
+              required
+            />
+          </label>
+
+          <button
+            type="submit"
+            class="btn btn-primary full-btn"
+            [disabled]="isSubmitting() || otpCode().trim().length !== 6"
+          >
+            {{ isSubmitting() ? 'Verifying...' : 'Verify & Sign In' }}
+          </button>
+
+          <div class="otp-actions">
+            <button type="button" class="btn btn-secondary" (click)="backToMobile()">
+              Change Mobile
+            </button>
+            <button type="button" class="btn btn-secondary" [disabled]="isSubmitting()" (click)="requestOtp()">
+              Resend OTP
+            </button>
+          </div>
+        </form>
+      }
+
+      <div class="swagger-bar">
+        <div>
+          <strong>API Documentation (Swagger)</strong>
+          <div class="swagger-url mono">{{ api.swaggerUrl }}</div>
+        </div>
+        <div class="swagger-links">
+          <a [href]="api.swaggerUrl" target="_blank" rel="noopener" class="btn btn-info sm-btn">
+            Open Swagger UI
+          </a>
+          <a [href]="api.openApiUrl" target="_blank" rel="noopener" class="btn btn-secondary sm-btn">
+            OpenAPI JSON
+          </a>
+        </div>
+      </div>
+
+      <div class="guest-footer">
+        <span>Only scanning or checking live plates?</span>
+        <div class="guest-links">
+          <a routerLink="/" class="link-btn">Continue as Guest</a>
+          <button
+            type="button"
+            class="link-btn link-as-btn"
+            (click)="guideModal.open()"
+          >
+            How to Use Portal (EN / हिंदी)
+          </button>
+        </div>
       </div>
     </div>
 
-    @if (statusMessage()) {
-      <div class="toast-banner">{{ statusMessage() }}</div>
-    }
-    @if (errorMessage()) {
-      <div class="alert-banner">{{ errorMessage() }}</div>
-    }
-
-    @if (step() === 'mobile') {
-      <div class="sample-panel">
-        <div class="sample-title">Sample Admin Logins (For Guests / Demo)</div>
-        <div class="sample-grid">
-          @for (acc of sampleAccounts; track acc.mobile) {
-            <div class="sample-item">
-              <div class="sample-info">
-                <strong>{{ acc.label }}</strong>
-                <span class="mono sample-num">{{ acc.mobile }}</span>
-                <small>{{ acc.role }}</small>
-              </div>
-              <div class="sample-btns">
-                <button
-                  type="button"
-                  class="btn btn-secondary sm-btn"
-                  [disabled]="isSubmitting()"
-                  (click)="selectSampleAndSendOtp(acc.mobile)"
-                >
-                  Send OTP
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-primary sm-btn"
-                  [disabled]="isSubmitting()"
-                  (click)="instantSampleLogin(acc.mobile)"
-                >
-                  1-Click Login
-                </button>
-              </div>
-            </div>
-          }
+    <div class="card card-info endpoints-card">
+      <div class="endpoints-head">
+        <div>
+          <h2>All API Endpoints ({{ filteredEndpoints().length }})</h2>
+          <p class="subtitle">Live REST &amp; WebSocket endpoints · Base: <code class="mono">{{ api.activeApiOrigin }}</code></p>
         </div>
-      </div>
-
-      <form class="login-form" (ngSubmit)="requestOtp()">
-        <label class="field">
-          <span>Or Enter Any Registered Admin Mobile Number</span>
-          <input
-            type="tel"
-            name="mobile"
-            inputmode="numeric"
-            autocomplete="tel"
-            [ngModel]="mobileNumber()"
-            (ngModelChange)="mobileNumber.set($event)"
-            placeholder="9876543210"
-            required
-          />
-        </label>
-
-        <button type="submit" class="btn btn-primary full-btn" [disabled]="isSubmitting()">
-          {{ isSubmitting() ? 'Generating OTP...' : 'Send 6-Digit OTP' }}
-        </button>
-      </form>
-    } @else {
-      <form class="login-form" (ngSubmit)="verifyOtp()">
-        <div class="otp-target">
-          <span>Verifying mobile: <strong class="mono">{{ mobileNumber() }}</strong></span>
-          @if (expiresInSec() > 0) {
-            <span class="status-chip info">{{ expiresInSec() }}s</span>
-          } @else {
-            <span class="status-chip warn">Expired</span>
-          }
-        </div>
-
-        @if (devOtpHint(); as hint) {
-          <div class="dev-otp-box">
-            <div>
-              <div class="dev-otp-title">Local Server OTP Preview</div>
-              <div class="dev-otp-code mono">{{ hint }}</div>
-            </div>
-            <button type="button" class="btn btn-secondary sm-btn" (click)="fillDevOtp()">
-              Auto-Fill
-            </button>
-          </div>
-        }
-
-        <label class="field">
-          <span>Enter 6-Digit OTP</span>
-          <input
-            type="text"
-            name="otp"
-            inputmode="numeric"
-            maxlength="6"
-            autocomplete="one-time-code"
-            class="mono otp-input"
-            [ngModel]="otpCode()"
-            (ngModelChange)="otpCode.set($event)"
-            placeholder="000000"
-            required
-          />
-        </label>
-
-        <button
-          type="submit"
-          class="btn btn-primary full-btn"
-          [disabled]="isSubmitting() || otpCode().trim().length !== 6"
-        >
-          {{ isSubmitting() ? 'Verifying...' : 'Verify & Sign In' }}
-        </button>
-
-        <div class="otp-actions">
-          <button type="button" class="btn btn-secondary" (click)="backToMobile()">
-            Change Mobile
-          </button>
-          <button type="button" class="btn btn-secondary" [disabled]="isSubmitting()" (click)="requestOtp()">
-            Resend OTP
-          </button>
-        </div>
-      </form>
-    }
-
-    <div class="guest-footer">
-      <span>Only scanning or checking live plates?</span>
-      <div class="guest-links">
-        <a routerLink="/" class="link-btn">Continue as Guest</a>
         <button
           type="button"
-          class="link-btn link-as-btn"
-          (click)="guideModal.open()"
+          class="btn btn-secondary sm-btn"
+          (click)="showEndpointCatalog.set(!showEndpointCatalog())"
         >
-          How to Use Portal (EN / हिंदी)
+          {{ showEndpointCatalog() ? 'Hide List' : 'Show List' }}
         </button>
       </div>
+
+      @if (showEndpointCatalog()) {
+        <div class="endpoint-filters">
+          @for (cat of ['All', 'Auth', 'Inference & Plates', 'Admin Config', 'ML Studio']; track cat) {
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="endpointFilter() === cat"
+              (click)="endpointFilter.set($any(cat))"
+            >
+              {{ cat }}
+            </button>
+          }
+        </div>
+
+        <div class="endpoints-list">
+          @for (ep of filteredEndpoints(); track ep.method + ep.path) {
+            <div class="endpoint-row">
+              <div class="ep-left">
+                <span
+                  class="method-badge mono"
+                  [class.get]="ep.method === 'GET'"
+                  [class.post]="ep.method === 'POST'"
+                  [class.put]="ep.method === 'PUT'"
+                  [class.del]="ep.method === 'DELETE'"
+                  [class.ws]="ep.method === 'WS'"
+                >
+                  {{ ep.method }}
+                </span>
+                <code class="ep-path mono">{{ ep.path }}</code>
+              </div>
+              <div class="ep-right">
+                <span class="ep-summary">{{ ep.summary }}</span>
+                <span class="status-chip" [class.ok]="ep.access === 'Public'" [class.warn]="ep.access !== 'Public'">
+                  {{ ep.access }}
+                </span>
+              </div>
+            </div>
+          }
+        </div>
+      }
     </div>
   </div>
 </section>

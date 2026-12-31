@@ -141,6 +141,114 @@ function deterministicOtp(mobile, bucket) {
   return String(num).padStart(6, '0');
 }
 
+function sendHtml(res, status, html) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(html);
+}
+
+function buildOpenApiSpec(origin) {
+  const sec = [{ BearerAuth: [] }];
+  const jsonOk = (desc = 'Success') => ({ '200': { description: desc } });
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'ai_anpr_system API',
+      version: '1.0.0',
+      description: 'End-to-end Automatic Number Plate Recognition API (Auth, Live Scan, Plates, Guardrails, Model Studio).',
+    },
+    servers: [{ url: origin || 'https://ai-anpr-system.vercel.app' }],
+    components: {
+      securitySchemes: {
+        BearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'SessionToken' },
+      },
+    },
+    paths: {
+      '/api/health': { get: { tags: ['System'], summary: 'Health & ONNX/DB telemetry', responses: jsonOk() } },
+      '/api/runtime-config': { get: { tags: ['System'], summary: 'Public active hyperparameters & guardrails', responses: jsonOk() } },
+      '/api/auth/request-otp': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Request 6-digit OTP for registered Admin mobile',
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { mobile_number: { type: 'string', example: '9876543210' } } } } } },
+          responses: jsonOk(),
+        },
+      },
+      '/api/auth/verify-otp': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Verify OTP and receive Admin Bearer token',
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { mobile_number: { type: 'string', example: '9876543210' }, otp_code: { type: 'string', example: '123456' } } } } } },
+          responses: jsonOk(),
+        },
+      },
+      '/api/auth/me': { get: { tags: ['Auth'], summary: 'Get current authenticated Admin identity', security: sec, responses: jsonOk() } },
+      '/api/auth/logout': { post: { tags: ['Auth'], summary: 'Revoke Admin Bearer session', responses: jsonOk() } },
+      '/api/detect-image': { post: { tags: ['Inference'], summary: 'Detect plate from uploaded photo or handwritten image', responses: jsonOk() } },
+      '/api/upload-video': { post: { tags: ['Inference'], summary: 'Upload video for async frame extraction & detection', responses: jsonOk() } },
+      '/api/video-jobs/{job_id}': { get: { tags: ['Inference'], summary: 'Poll async video detection job status', parameters: [{ name: 'job_id', in: 'path', required: true, schema: { type: 'string' } }], responses: jsonOk() } },
+      '/api/process-frame': { post: { tags: ['Inference'], summary: 'Process single live camera frame (base64 or multipart)', responses: jsonOk() } },
+      '/api/plates': {
+        get: { tags: ['Plates'], summary: 'List detected plates with search & input_type filter', responses: jsonOk() },
+        post: { tags: ['Plates'], summary: 'Persist a browser-edge ONNX plate detection', responses: jsonOk() },
+      },
+      '/api/plates/{plate_id}': {
+        delete: { tags: ['Plates'], summary: 'Delete plate record (Admin)', security: sec, parameters: [{ name: 'plate_id', in: 'path', required: true, schema: { type: 'integer' } }], responses: jsonOk() },
+      },
+      '/api/dashboard/stats': { get: { tags: ['Plates'], summary: 'Dashboard KPIs and input type breakdown', responses: jsonOk() } },
+      '/api/admin/users': { post: { tags: ['Admin'], summary: 'Add or update authorized Admin mobile', security: sec, responses: jsonOk() } },
+      '/api/admin/model-config': {
+        get: { tags: ['Admin'], summary: 'Get active model/deployment config', security: sec, responses: jsonOk() },
+        put: { tags: ['Admin'], summary: 'Update model/local-cloud config & hot-reload', security: sec, responses: jsonOk() },
+      },
+      '/api/admin/hyperparameters': {
+        get: { tags: ['Admin'], summary: 'Get inference hyperparameters', security: sec, responses: jsonOk() },
+        put: { tags: ['Admin'], summary: 'Update inference hyperparameters', security: sec, responses: jsonOk() },
+      },
+      '/api/admin/guardrails': {
+        get: { tags: ['Admin'], summary: 'Get input/output guardrails', security: sec, responses: jsonOk() },
+        put: { tags: ['Admin'], summary: 'Update guardrails (regex, length, strict mode, rate limit)', security: sec, responses: jsonOk() },
+      },
+      '/api/admin/audit-logs': { get: { tags: ['Admin'], summary: 'View admin configuration & deletion audit history', security: sec, responses: jsonOk() } },
+      '/api/admin/reload': { post: { tags: ['Admin'], summary: 'Hot-reload ONNX weights and DB settings', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/status': { get: { tags: ['ML Studio'], summary: 'Get dataset counts, base/custom/ONNX/GGUF artifacts & job status', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/prepare-dataset': { post: { tags: ['ML Studio'], summary: 'Download & convert HuggingFace Indian plates dataset', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/train-base': { post: { tags: ['ML Studio'], summary: 'Train YOLOv8n base plate detector from scratch', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/finetune-domain': { post: { tags: ['ML Studio'], summary: 'Run domain-specific fine-tuning (Society Parking, Angled, Handwritten)', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/convert': { post: { tags: ['ML Studio'], summary: 'Convert trained model to ONNX or GGUF for local/cloud deployment', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/domain-samples/image': { post: { tags: ['ML Studio'], summary: 'Add camera/photo/handwritten sample to domain training set', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/domain-samples/video': { post: { tags: ['ML Studio'], summary: 'Extract training frames from video into domain training set', security: sec, responses: jsonOk() } },
+      '/api/admin/ml/download/{model_type}': { get: { tags: ['ML Studio'], summary: 'Download base, finetuned, onnx, gguf, or all model artifacts as ZIP', security: sec, parameters: [{ name: 'model_type', in: 'path', required: true, schema: { type: 'string', enum: ['base', 'finetuned', 'onnx', 'gguf', 'all'] } }], responses: jsonOk() } },
+    },
+  };
+}
+
+function renderSwaggerHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ai_anpr_system — Swagger API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+  <style>body { margin: 0; background: #fafafa; }</style>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = () => {
+      window.ui = SwaggerUIBundle({
+        url: '/api/openapi.json',
+        dom_id: '#swagger-ui',
+        persistAuthorization: true,
+      });
+    };
+  </script>
+</body>
+</html>`;
+}
+
 function sendJson(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -194,6 +302,16 @@ export default async function handler(req, res) {
   const apiPath = queryPath ? `/api/${queryPath.replace(/^\/+/, '')}` : parsedUrl.pathname;
   const method = (req.method || 'GET').toUpperCase();
   const state = loadState();
+
+  // 0. Swagger UI & OpenAPI Spec
+  if (method === 'GET' && (apiPath === '/api/openapi.json' || apiPath === '/openapi.json')) {
+    const proto = req.headers['x-forwarded-proto'] || 'https';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'ai-anpr-system.vercel.app';
+    return sendJson(res, 200, buildOpenApiSpec(`${proto}://${host}`));
+  }
+  if (method === 'GET' && (apiPath === '/api/docs' || apiPath === '/docs')) {
+    return sendHtml(res, 200, renderSwaggerHtml());
+  }
 
   // 1. Health
   if (method === 'GET' && apiPath === '/api/health') {

@@ -1,0 +1,27 @@
+[project]
+name = "ai-anpr-backend"
+version = "0.1.0"
+description = "Async FastAPI & WebSocket inference backend for ai_anpr_system"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "python-dotenv>=1.0.1",
+    "python-multipart>=0.0.18",
+    "aiofiles>=24.1.0",
+    "httpx>=0.28.0",
+    "onnxruntime>=1.20.0",
+    "opencv-python>=4.10.0",
+    "easyocr>=1.7.2",
+    "numpy>=1.26.0,<2.3.0",
+    "pillow>=11.0.0",
+    "websockets>=14.0",
+    "cryptography>=51.0.1",
+]
+
+[tool.uv]
+package = false

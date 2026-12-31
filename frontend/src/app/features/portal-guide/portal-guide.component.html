@@ -1,0 +1,254 @@
+<section class="guide-page" [class.modal-embedded]="isModal">
+  <div class="guide-topbar">
+    <div>
+      <h1>
+        {{ guideModal.lang() === 'hi' ? 'पोर्टल उपयोग गाइड' : 'How to Use This Portal' }}
+      </h1>
+      <p class="subtitle">
+        {{
+          guideModal.lang() === 'hi'
+            ? 'अतिथि (Guest) ऑपरेटर और OTP सत्यापित एडमिन (Admin) के लिए चरण-दर-चरण निर्देश'
+            : 'Step-by-step guide for Guest operators and OTP-authenticated Administrators'
+        }}
+      </p>
+    </div>
+
+    <div class="topbar-controls">
+      <span class="status-chip" [class.ok]="auth.isAuthenticated()" [class.info]="!auth.isAuthenticated()">
+        @if (guideModal.lang() === 'hi') {
+          {{ auth.isAuthenticated() ? 'सत्र: एडमिन' : 'सत्र: अतिथि (Guest)' }}
+        } @else {
+          {{ auth.isAuthenticated() ? 'Session: Admin' : 'Session: Guest' }}
+        }
+      </span>
+
+      @if (isModal) {
+        <button
+          type="button"
+          class="close-x-btn"
+          aria-label="Close portal guide"
+          (click)="guideModal.close()"
+        >
+          ✕
+        </button>
+      }
+    </div>
+  </div>
+
+  <div class="lang-tabs" role="tablist" aria-label="Guide Language Tabs">
+    <button
+      type="button"
+      role="tab"
+      class="lang-tab"
+      [class.active]="guideModal.lang() === 'en'"
+      [attr.aria-selected]="guideModal.lang() === 'en'"
+      (click)="setLang('en')"
+    >
+      English
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="lang-tab"
+      [class.active]="guideModal.lang() === 'hi'"
+      [attr.aria-selected]="guideModal.lang() === 'hi'"
+      (click)="setLang('hi')"
+    >
+      हिंदी (Hindi)
+    </button>
+  </div>
+
+  @if (guideModal.lang() === 'en') {
+    <div class="roles-grid">
+      <article class="card role-card">
+        <div class="role-header">
+          <span class="status-chip info">Guest Level</span>
+          <h2>Gate / Field Operator Workflow</h2>
+        </div>
+        <p class="role-desc">
+          No login required. Guests can scan vehicles live, upload photos/videos/handwritten plates, and view the live registry.
+        </p>
+        <ol class="steps-list">
+          <li>
+            <strong>Live Camera Scanner (<button type="button" class="inline-link" (click)="navigateAndClose('/')">Home / Root</button>):</strong>
+            Tap <em>Start Scanner</em> to stream your rear camera over WebSocket (<code class="mono">:7004</code>) with automatic HTTP fallback (<code class="mono">:7002</code>). Use <em>Flip</em> or <em>Torch</em> as needed.
+          </li>
+          <li>
+            <strong>Upload Photo, Handwritten or Video (<button type="button" class="inline-link" (click)="navigateAndClose('/upload')">Upload Media</button>):</strong>
+            Choose <em>Photo Plate</em>, <em>Handwritten Temp</em>, or <em>Video Stream</em>. Mobile users can capture directly with the rear camera and inspect bounding boxes.
+          </li>
+          <li>
+            <strong>Monitor Registry (<button type="button" class="inline-link" (click)="navigateAndClose('/plates')">Detections Feed</button>):</strong>
+            Search by plate number or camera source, filter by input type, and monitor KPI metrics in real time (delete actions remain locked to Admins).
+          </li>
+        </ol>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary" (click)="navigateAndClose('/')">Open Live Scanner</button>
+          <button type="button" class="btn btn-secondary" (click)="navigateAndClose('/upload')">Upload Media</button>
+        </div>
+      </article>
+
+      <article class="card role-card admin-highlight">
+        <div class="role-header">
+          <span class="status-chip ok">Admin Level</span>
+          <h2>System &amp; AI Control Workflow</h2>
+        </div>
+        <p class="role-desc">
+          Protected by Mobile Number + 6-digit OTP verification backed by PostgreSQL stored procedures.
+        </p>
+        <ol class="steps-list">
+          <li>
+            <strong>Sign In with Mobile + OTP (<button type="button" class="inline-link" (click)="navigateAndClose('/login')">Admin Login</button>):</strong>
+            Enter a registered Admin mobile number (default seeded: <code class="mono">9876543210</code>), request the 6-digit OTP, and verify to receive a 24-hour session token.
+          </li>
+          <li>
+            <strong>Manage ONNX Model &amp; Hyperparameters (<button type="button" class="inline-link" (click)="navigateAndClose('/admin')">AI Control</button>):</strong>
+            Update ONNX weights path, OCR engine, optional localhost Ollama/GGUF settings, confidence/IoU thresholds, <code class="mono">frame_skip</code>, and click <em>Hot-Reload Runtime</em> without restarting servers.
+          </li>
+          <li>
+            <strong>Enforce Guardrails &amp; Audit (<button type="button" class="inline-link" (click)="navigateAndClose('/admin')">AI Control</button>):</strong>
+            Configure plate regex, strict Indian RTO/BH pattern flagging, duplicate suppression window, max upload MB, rate limits, register additional Admin mobiles, and inspect <code class="mono">audit_logs</code>.
+          </li>
+          <li>
+            <strong>Moderate Plates (<button type="button" class="inline-link" (click)="navigateAndClose('/plates')">Detections Feed</button>):</strong>
+            Signed-in Admins can delete erroneous or test plate rows; every deletion is recorded in <code class="mono">audit_logs</code>.
+          </li>
+        </ol>
+        <div class="card-actions">
+          @if (auth.isAuthenticated()) {
+            <button type="button" class="btn btn-primary" (click)="navigateAndClose('/admin')">Open AI Control Panel</button>
+          } @else {
+            <button type="button" class="btn btn-primary" (click)="navigateAndClose('/login')">Admin Login (Mobile + OTP)</button>
+          }
+          <button type="button" class="btn btn-secondary" (click)="navigateAndClose('/plates')">Open Detections Feed</button>
+        </div>
+      </article>
+    </div>
+
+    <div class="card matrix-card">
+      <h2>Role Permissions Matrix</h2>
+      <div class="matrix-scroll">
+        <table class="matrix-table">
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Guest Level</th>
+              <th>Admin Level (OTP)</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of permissionsMatrixEn; track row.feature) {
+              <tr>
+                <td>{{ row.feature }}</td>
+                <td>
+                  <span class="status-chip" [class.info]="row.guest !== 'Locked'" [class.warn]="row.guest === 'Locked'">
+                    {{ row.guest }}
+                  </span>
+                </td>
+                <td>
+                  <span class="status-chip ok">{{ row.admin }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  } @else {
+    <div class="roles-grid">
+      <article class="card role-card">
+        <div class="role-header">
+          <span class="status-chip info">अतिथि स्तर (Guest)</span>
+          <h2>गेट / फील्ड ऑपरेटर कार्यप्रणाली</h2>
+        </div>
+        <p class="role-desc">
+          इसके लिए किसी लॉगिन की आवश्यकता नहीं है। अतिथि लाइव वाहन स्कैन कर सकते हैं, फ़ोटो/वीडियो/हस्तलिखित प्लेट अपलोड कर सकते हैं और लाइव रिकॉर्ड देख सकते हैं।
+        </p>
+        <ol class="steps-list">
+          <li>
+            <strong>लाइव कैमरा स्कैनर (<button type="button" class="inline-link" (click)="navigateAndClose('/')">होम / रूट</button>):</strong>
+            पीछे के कैमरे से WebSocket (<code class="mono">:7004</code>) पर लाइव स्ट्रीम शुरू करने के लिए <em>Start Scanner</em> दबाएँ (जरूरत पड़ने पर HTTP <code class="mono">:7002</code> अपने आप चालू होगा)। ज़रूरत अनुसार <em>Flip</em> या <em>Torch</em> का उपयोग करें।
+          </li>
+          <li>
+            <strong>फ़ोटो, हस्तलिखित प्लेट या वीडियो अपलोड (<button type="button" class="inline-link" (click)="navigateAndClose('/upload')">मीडिया अपलोड</button>):</strong>
+            <em>Photo Plate</em>, <em>Handwritten Temp</em>, या <em>Video Stream</em> चुनें। मोबाइल उपयोगकर्ता सीधे कैमरे से फ़ोटो खींचकर बाउंडिंग बॉक्स और OCR परिणाम देख सकते हैं।
+          </li>
+          <li>
+            <strong>डिटेक्शन फ़ीड देखें (<button type="button" class="inline-link" (click)="navigateAndClose('/plates')">डिटेक्शन फ़ीड</button>):</strong>
+            नंबर प्लेट या कैमरा स्रोत से खोजें, इनपुट प्रकार फ़िल्टर करें और लाइव आंकड़े देखें (रिकॉर्ड हटाने का अधिकार केवल एडमिन के पास है)।
+          </li>
+        </ol>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary" (click)="navigateAndClose('/')">लाइव स्कैनर खोलें</button>
+          <button type="button" class="btn btn-secondary" (click)="navigateAndClose('/upload')">मीडिया अपलोड करें</button>
+        </div>
+      </article>
+
+      <article class="card role-card admin-highlight">
+        <div class="role-header">
+          <span class="status-chip ok">एडमिन स्तर (Admin)</span>
+          <h2>सिस्टम और AI नियंत्रण कार्यप्रणाली</h2>
+        </div>
+        <p class="role-desc">
+          PostgreSQL स्टोर्ड प्रोसीजर द्वारा सुरक्षित मोबाइल नंबर + 6-अंकीय OTP सत्यापन प्रणाली।
+        </p>
+        <ol class="steps-list">
+          <li>
+            <strong>मोबाइल + OTP से लॉगिन करें (<button type="button" class="inline-link" (click)="navigateAndClose('/login')">एडमिन लॉगिन</button>):</strong>
+            पंजीकृत एडमिन मोबाइल नंबर (डिफ़ॉल्ट नंबर: <code class="mono">9876543210</code>) दर्ज करें, 6-अंकीय OTP प्राप्त करें और 24 घंटे का सत्र टोकन पाने के लिए सत्यापित करें।
+          </li>
+          <li>
+            <strong>ONNX मॉडल और हाइपरपैरामीटर प्रबंधित करें (<button type="button" class="inline-link" (click)="navigateAndClose('/admin')">AI कंट्रोल</button>):</strong>
+            ONNX वेट्स पाथ, OCR इंजन, लोकल Ollama/GGUF सेटिंग्स, कॉन्फिडेंस/IoU थ्रेशोल्ड, <code class="mono">frame_skip</code> बदलें और सर्वर रीस्टार्ट किए बिना <em>Hot-Reload Runtime</em> दबाएँ।
+          </li>
+          <li>
+            <strong>गार्डरेल्स, एडमिन मोबाइल और ऑडिट लॉग (<button type="button" class="inline-link" (click)="navigateAndClose('/admin')">AI कंट्रोल</button>):</strong>
+            प्लेट Regex, सख्त भारतीय RTO/BH पैटर्न, डुप्लीकेट रोकथाम समय, अधिकतम अपलोड MB, रेट लिमिट सेट करें, नए एडमिन मोबाइल जोड़ें और <code class="mono">audit_logs</code> देखें।
+          </li>
+          <li>
+            <strong>नंबर प्लेट रिकॉर्ड प्रबंधन (<button type="button" class="inline-link" (click)="navigateAndClose('/plates')">डिटेक्शन फ़ीड</button>):</strong>
+            लॉगिन किए गए एडमिन गलत या टेस्ट प्लेट प्रविष्टियाँ हटा सकते हैं; हर डिलीट की जानकारी <code class="mono">audit_logs</code> में सुरक्षित होती है।
+          </li>
+        </ol>
+        <div class="card-actions">
+          @if (auth.isAuthenticated()) {
+            <button type="button" class="btn btn-primary" (click)="navigateAndClose('/admin')">AI कंट्रोल पैनल खोलें</button>
+          } @else {
+            <button type="button" class="btn btn-primary" (click)="navigateAndClose('/login')">एडमिन लॉगिन (मोबाइल + OTP)</button>
+          }
+          <button type="button" class="btn btn-secondary" (click)="navigateAndClose('/plates')">डिटेक्शन फ़ीड खोलें</button>
+        </div>
+      </article>
+    </div>
+
+    <div class="card matrix-card">
+      <h2>अधिकार तालिका (Role Permissions Matrix)</h2>
+      <div class="matrix-scroll">
+        <table class="matrix-table">
+          <thead>
+            <tr>
+              <th>सुविधा (Capability)</th>
+              <th>अतिथि स्तर (Guest)</th>
+              <th>एडमिन स्तर (OTP)</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of permissionsMatrixHi; track row.feature) {
+              <tr>
+                <td>{{ row.feature }}</td>
+                <td>
+                  <span class="status-chip" [class.info]="row.guest !== 'लॉक है'" [class.warn]="row.guest === 'लॉक है'">
+                    {{ row.guest }}
+                  </span>
+                </td>
+                <td>
+                  <span class="status-chip ok">{{ row.admin }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+</section>

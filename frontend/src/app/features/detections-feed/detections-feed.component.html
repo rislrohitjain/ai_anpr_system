@@ -1,0 +1,142 @@
+<section class="feed-page">
+  <div class="page-head">
+    <div>
+      <h1>Detections Feed</h1>
+      <p class="subtitle">PostgreSQL SP-backed live vehicle registry ({{ totalCount() }} matching)</p>
+    </div>
+    <div class="head-actions">
+      <label class="toggle-chip">
+        <input type="checkbox" [ngModel]="autoRefresh()" (ngModelChange)="toggleAutoRefresh($event)" />
+        <span>Auto-Refresh</span>
+      </label>
+      <button type="button" class="btn btn-secondary" (click)="loadAll()">
+        {{ isLoading() ? 'Syncing...' : 'Refresh' }}
+      </button>
+    </div>
+  </div>
+
+  @if (stats(); as s) {
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Plates</span>
+        <strong class="kpi-value">{{ s.total_detections }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Today</span>
+        <strong class="kpi-value">{{ s.detections_today }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Unique</span>
+        <strong class="kpi-value">{{ s.unique_plates }}</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Avg Conf</span>
+        <strong class="kpi-value">{{ (s.avg_confidence * 100).toFixed(1) }}%</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Flagged</span>
+        <strong class="kpi-value warn">{{ s.flagged_detections }}</strong>
+      </div>
+    </div>
+  }
+
+  <div class="card filter-bar">
+    <input
+      type="search"
+      placeholder="Search plate number or camera source..."
+      [ngModel]="search()"
+      (ngModelChange)="onSearchChange($event)"
+    />
+    <select [ngModel]="inputType()" (ngModelChange)="onTypeChange($event)">
+      <option value="">All Input Types</option>
+      <option value="camera">Camera</option>
+      <option value="image">Photo</option>
+      <option value="handwritten">Handwritten</option>
+      <option value="video">Video</option>
+    </select>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="alert-banner">{{ errorMessage() }}</div>
+  }
+
+  @if (plates().length === 0) {
+    <div class="card empty-state">
+      No plate detections recorded yet. Scan a plate from Live Scan or Upload Media.
+    </div>
+  } @else {
+    <div class="mobile-cards">
+      @for (row of plates(); track row.id) {
+        <article class="card plate-card">
+          <div class="card-top">
+            <span class="plate-badge">{{ row.plate_number }}</span>
+            <span class="status-chip" [class.ok]="!row.is_flagged" [class.warn]="row.is_flagged">
+              {{ row.guardrail_status }}
+            </span>
+          </div>
+          <div class="card-meta">
+            <span>ID #{{ row.id }}</span>
+            <span>Conf: <strong>{{ (row.confidence * 100).toFixed(1) }}%</strong></span>
+            <span>Type: {{ row.input_type }}</span>
+            <span>Src: {{ row.camera_source }}</span>
+            <span>{{ row.detected_at | date: 'short' }}</span>
+          </div>
+          @if (auth.isAuthenticated()) {
+            <button type="button" class="btn btn-danger del-btn" (click)="deleteRecord(row.id)">
+              Delete
+            </button>
+          } @else {
+            <a routerLink="/login" class="btn btn-secondary del-btn" style="text-decoration:none">
+              Admin Login to Delete
+            </a>
+          }
+        </article>
+      }
+    </div>
+
+    <div class="card desktop-table-wrap">
+      <table class="plates-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Plate Number</th>
+            <th>Confidence</th>
+            <th>Camera Source</th>
+            <th>Input Type</th>
+            <th>Guardrail Status</th>
+            <th>Detected At</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of plates(); track row.id) {
+            <tr>
+              <td class="mono">#{{ row.id }}</td>
+              <td><span class="plate-badge">{{ row.plate_number }}</span></td>
+              <td><strong>{{ (row.confidence * 100).toFixed(1) }}%</strong></td>
+              <td>{{ row.camera_source }}</td>
+              <td><span class="status-chip info">{{ row.input_type }}</span></td>
+              <td>
+                <span class="status-chip" [class.ok]="!row.is_flagged" [class.warn]="row.is_flagged">
+                  {{ row.guardrail_status }}
+                </span>
+              </td>
+              <td>{{ row.detected_at | date: 'medium' }}</td>
+              <td>
+                @if (auth.isAuthenticated()) {
+                  <button type="button" class="btn btn-danger sm-btn" (click)="deleteRecord(row.id)">
+                    Delete
+                  </button>
+                } @else {
+                  <a routerLink="/login" class="status-chip info" style="text-decoration:none">
+                    Admin Only
+                  </a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

@@ -1,0 +1,125 @@
+Build a complete, production-ready, end-to-end Automatic Number Plate Recognition (ANPR) system named `ai_anpr_system` inside a single root monorepo named `anpr_system`. Use the latest stable versions of all libraries, frameworks, and Python/Node tooling. Every Python environment and dependency management workflow MUST use `uv` (Astral's fast Python package and project manager). Generate all folders, files, configs, scripts, PostgreSQL Stored Procedures (`sp_*`), async backend endpoints, ML pipeline, and a mobile-first fully responsive Angular standalone frontend with full working code and clear setup instructions.
+
+### 0. Environment, Ports & Core Architecture Rules
+- **Application Name:** `APP_NAME="ai_anpr_system"`
+- **Python Tooling:** Use `uv` exclusively (`uv init`, `uv venv`, `uv add`, `uv pip install`, `uv run`) for both `ml_pipeline/` and `backend/`. Include `pyproject.toml` and `uv.lock` instructions.
+- **Database Credentials (`.env`):**
+  - `POSTGRES_HOST=localhost`
+  - `POSTGRES_PORT=5432`
+  - `POSTGRES_USER=postgres`
+  - `POSTGRES_PASSWORD=Admin@123`
+  - `POSTGRES_DB=anpr_system`
+- **Port Allocation (strictly enforce):**
+  - `7002`: **FastAPI Backend API** (Uvicorn async server)
+  - `7003`: **Angular Mobile-First Admin & Scanner Frontend**
+  - `7004`: **WebSocket / Real-Time Stream & Model Inference Worker Service** (dedicated async frame/video stream processor serving only our own exported model)
+  - `7005`: **ML Training & Dataset Management Service** (optional lightweight FastAPI/uv endpoint or TensorBoard/monitoring UI for triggering dataset preparation, fine-tuning, and ONNX export from Admin)
+- **Own-Model-Only Rule:** Do NOT rely on any external cloud vision APIs or third-party hosted LLMs/VLMs. Run inference strictly using our own trained and fine-tuned models exported locally to ONNX (and optional local OCR/GGUF runtime weights configured in Admin).
+
+### 1. Project Structure
+Create the following monorepo layout:
+anpr_system/
+├── ml_pipeline/
+│   ├── pyproject.toml
+│   ├── datasets/
+│   │   ├── raw/                  # Cloned from Hugging Face
+│   │   ├── train.yaml
+│   │   ├── train/{images,labels}/
+│   │   └── val/{images,labels}/
+│   ├── download_and_prepare.py   # Downloads & converts Pascal VOC XML -> YOLO format
+│   ├── train_base.py
+│   ├── finetune.py
+│   ├── export_onnx.py
+│   └── weights/
+├── backend/
+│   ├── pyproject.toml
+│   ├── .env.example
+│   ├── init_db.sql               # Tables + PostgreSQL Stored Procedures (SPs)
+│   └── app/
+│       ├── __init__.py
+│       ├── main.py               # Port 7002 (Fully async FastAPI)
+│       ├── ws_worker.py          # Port 7004 (Async WebSocket live camera/video processor)
+│       ├── config.py
+│       ├── database.py           # Async SQLAlchemy + asyncpg
+│       ├── sp_repository.py      # Async wrappers calling PostgreSQL SPs
+│       ├── schemas.py
+│       ├── guardrails.py         # Runtime input/output guardrails, regex, confidence & rate checks
+│       ├── model_manager.py      # Dynamic hot-reload of ONNX model, OCR, & hyperparameters
+│       └── inference.py
+├── frontend/
+│   └── (Latest Angular standalone app, mobile-first responsive, port 7003)
+└── README.md
+
+### 2. Machine Learning Pipeline (`ml_pipeline/`) — Managed with `uv`
+- **Dataset Acquisition & Conversion (`download_and_prepare.py`):**
+  - Download the dataset directly from `https://huggingface.co/datasets/Dataclusterlabspvtltd/indian-number-plates-dataset` using `huggingface_hub` / `git lfs`.
+  - Parse its Pascal VOC XML annotations, convert bounding boxes to normalized YOLOv8 `.txt` format (`class_id x_center y_center width height`), split 80/20 into `train/` and `val/`, and generate `datasets/train.yaml`.
+- **Base Model Training (`train_base.py`):**
+  - Build and train a custom base object detection model from scratch in Python using the latest PyTorch/Ultralytics (`YOLO("yolov8n.yaml")`) to detect license plates across all orientations and positions (front plates, rear plates, slim/wide plates).
+- **Fine-Tuning (`finetune.py`):**
+  - Load base weights and fine-tune on the converted Indian plates dataset with heavy data augmentation covering tilted/angled plates, handwritten temporary plates, and sticker plates (rotation, perspective warp, scaling, brightness/contrast jitter, blur).
+  - Accept dynamic hyperparameters via CLI args or JSON config (`epochs`, `batch`, `imgsz`, `lr0`, `freeze`, `degrees`, `mosaic`).
+- **Export (`export_onnx.py`):**
+  - Export the fine-tuned model to ONNX format (`weights/plate_detector.onnx`) with simplification enabled for fast local inference. Document optional local GGUF/Ollama export path for any local vision/OCR model if enabled.
+- **Dependencies (`pyproject.toml`):** Latest compatible `ultralytics`, `torch`, `torchvision`, `opencv-python`, `onnx`, `onnxruntime`, `easyocr`, `numpy`, `huggingface-hub`, `lxml`.
+
+### 3. Database (`backend/init_db.sql`) — PostgreSQL + Stored Procedures (SP-Based)
+- Connect asynchronously using `asyncpg` and SQLAlchemy async engine (`postgresql+asyncpg://postgres:Admin@123@localhost:5432/anpr_system`).
+- **Tables:**
+  1. `detected_plates`: `id` (SERIAL PK), `plate_number` (VARCHAR(32), indexed, NOT NULL), `confidence` (FLOAT, NOT NULL), `camera_source` (VARCHAR(100)), `input_type` (VARCHAR(20) — `image`, `video`, `camera`, `handwritten`), `is_flagged` (BOOLEAN, default FALSE), `guardrail_status` (VARCHAR(30)), `detected_at` (TIMESTAMPTZ, default NOW()).
+  2. `model_configs`: `id` (SERIAL PK), `config_name` (VARCHAR(100), UNIQUE), `model_path` (TEXT), `ocr_engine` (VARCHAR(50)), `local_llm_enabled` (BOOLEAN, default FALSE), `local_llm_model_name` (VARCHAR(100)), `local_llm_endpoint` (TEXT), `is_active` (BOOLEAN), `updated_at` (TIMESTAMPTZ).
+  3. `hyperparameters`: `id` (SERIAL PK), `conf_threshold` (FLOAT, default 0.45), `iou_threshold` (FLOAT, default 0.45), `imgsz` (INT, default 640), `frame_skip` (INT, default 5), `dedupe_window_sec` (INT, default 10), `ocr_min_confidence` (FLOAT, default 0.35), `max_detections` (INT, default 5), `rotation_correction` (BOOLEAN, default TRUE), `updated_at` (TIMESTAMPTZ).
+  4. `guardrails`: `id` (SERIAL PK), `min_plate_length` (INT, default 4), `max_plate_length` (INT, default 13), `allowed_regex` (TEXT, default `^[A-Z0-9]+$`), `indian_plate_strict_mode` (BOOLEAN, default FALSE), `block_duplicate_within_sec` (INT, default 10), `max_upload_size_mb` (INT, default 50), `auto_flag_low_conf_below` (FLOAT, default 0.55), `rate_limit_per_min` (INT, default 120), `updated_at` (TIMESTAMPTZ).
+  5. `audit_logs`: `id` (SERIAL PK), `action` (VARCHAR(100)), `details` (JSONB), `created_at` (TIMESTAMPTZ).
+- **Stored Procedures / Functions (ALL CRUD & analytics must go through PostgreSQL SPs via `sp_repository.py`):**
+  - `sp_insert_detected_plate(...)`
+  - `sp_get_plates(p_search, p_input_type, p_limit, p_offset)`
+  - `sp_delete_plate(p_plate_id)`
+  - `sp_get_active_model_config()` & `sp_update_model_config(...)`
+  - `sp_get_hyperparameters()` & `sp_update_hyperparameters(...)`
+  - `sp_get_guardrails()` & `sp_update_guardrails(...)`
+  - `sp_log_audit(p_action, p_details)`
+  - `sp_get_dashboard_stats()`
+  - Seed default active rows for `model_configs`, `hyperparameters`, and `guardrails`.
+
+### 4. Fully Async Backend (`backend/`) — Managed with `uv`
+- **Main API (`app/main.py` on port `7002`)** and **Real-Time WebSocket Worker (`app/ws_worker.py` on port `7004`)**.
+- All DB calls, file I/O (`aiofiles`), and inference dispatching must be non-blocking (`async`/`await` + `asyncio.to_thread` for CPU-bound ONNX/OpenCV/EasyOCR inference).
+- **Guardrails Module (`app/guardrails.py`):**
+  - Enforce dynamic file size limits, allowed MIME types, rate limiting, regex sanitization, min/max plate length, optional strict Indian plate pattern check, duplicate suppression window, and low-confidence flagging—all loaded dynamically from PostgreSQL via SPs.
+- **Model Manager (`app/model_manager.py`):**
+  - Load only our own local model (`weights/plate_detector.onnx`) with `onnxruntime`.
+  - Support hot-reloading model weights, OCR settings, optional local-only LLM/VLM post-processing config, hyperparameters, and guardrails whenever updated from the Admin panel without restarting the server.
+- **REST Endpoints (`port 7002`):**
+  - `GET /api/health` — verify API, WS worker, own ONNX model status, and PostgreSQL connectivity.
+  - `POST /api/detect-image` — accept uploaded photo or handwritten plate image, run async inference + guardrails, call `sp_insert_detected_plate`, return structured detections.
+  - `POST /api/upload-video` — accept uploaded video, process frames asynchronously in background with dynamic `frame_skip` and duplicate suppression, store unique plates via SP.
+  - `POST /api/process-frame` — accept single frame (base64 or multipart) from mobile/web camera, run real-time detection/OCR + guardrails, save new detections via SP.
+  - `GET /api/plates` & `DELETE /api/plates/{plate_id}` & `GET /api/dashboard/stats` — SP-backed.
+  - **Admin Management Endpoints:**
+    - `GET /api/admin/model-config` & `PUT /api/admin/model-config` — manage active own-model path, OCR engine, and optional local-only LLM settings, then trigger hot reload.
+    - `GET /api/admin/hyperparameters` & `PUT /api/admin/hyperparameters` — update thresholds, `imgsz`, `frame_skip`, dedupe window, deskew toggle.
+    - `GET /api/admin/guardrails` & `PUT /api/admin/guardrails` — update regex, lengths, strict Indian format, upload limit, auto-flag threshold, rate limit.
+    - `GET /api/admin/audit-logs` — view config change history.
+- **WebSocket Endpoint (`port 7004`):**
+  - `WS /ws/live-scan` — accept binary/base64 mobile camera frames in real time, process with our own ONNX model + guardrails, stream back bounding boxes, plate text, confidence, and guardrail status instantly.
+
+### 5. Mobile-First Fully Responsive Angular Frontend (`frontend/` — Port `7003`)
+- Use latest **Angular standalone components** with signals/RxJS, Angular Material or Tailwind CSS, optimized for **mobile touch screens** (portrait & landscape, safe-area insets, bottom navigation bar on mobile, sidebar on desktop, large tap targets).
+- **Views / Tabs:**
+  1. **Live Camera Scanner:** Uses `navigator.mediaDevices.getUserMedia` preferring the rear mobile camera (`facingMode: { ideal: "environment" }`). Supports Start/Stop, torch/camera switch if available, streams frames over WebSocket (`ws://<host>:7004/ws/live-scan`) with automatic fallback to `POST /api/process-frame`, and displays real-time overlay/results cards.
+  2. **Photo / Video / Handwritten Upload:** Touch-friendly capture (`<input accept="image/*" capture="environment">`) and file picker for videos, photos, and handwritten temporary plates.
+  3. **Detections Feed (Admin):** Mobile card view on small screens / responsive data table on desktop displaying `id`, `plate_number`, `confidence` %, `camera_source`, `input_type`, `guardrail_status`, `detected_at`, search, filter, auto-refresh, and delete.
+  4. **Admin AI Control Panel:** Mobile-friendly forms to manage:
+     - **Model / Local LLM Config:** Own ONNX model path, OCR engine, optional local LLM/VLM endpoint & model name, hot-reload button.
+     - **Hyperparameters:** Sliders/inputs for confidence, IoU, `imgsz`, `frame_skip`, dedupe window, rotation correction.
+     - **Guardrails:** Regex rules, min/max length, strict Indian plate toggle, max upload size, auto-flag confidence, rate limit.
+     - **Audit Logs:** History of admin changes.
+
+### 6. Documentation (`README.md`)
+Provide exact, copy-pasteable terminal commands using `uv` and npm to:
+1. Create PostgreSQL database `anpr_system` (`postgres` / `Admin@123` on `localhost:5432`) and execute `backend/init_db.sql`.
+2. In `ml_pipeline/`: run `uv sync`, `uv run download_and_prepare.py`, `uv run train_base.py`, `uv run finetune.py`, and `uv run export_onnx.py`.
+3. In `backend/`: copy `.env.example` to `.env`, run `uv sync`, start Main API on port `7002` (`uv run uvicorn app.main:app --host 0.0.0.0 --port 7002 --reload`), and start WebSocket Worker on port `7004` (`uv run uvicorn app.ws_worker:app --host 0.0.0.0 --port 7004 --reload`).
+4. In `ml_pipeline/` (optional admin ML service): show starting command on port `7005`.
+5. In `frontend/`: run `npm install` and `ng serve --host 0.0.0.0 --port 7003` (including LAN/mobile access note for testing camera permissions over HTTPS).

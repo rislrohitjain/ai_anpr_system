@@ -1,0 +1,177 @@
+<div class="lte-wrapper">
+  <aside class="lte-sidebar">
+    <a routerLink="/" class="lte-brand brand-link" title="Go to Live Scanner Home">
+      <span class="brand-mark">A</span>
+      <span class="brand-copy">
+        <strong>ai_anpr_system</strong>
+        <small>AdminLTE ANPR Console</small>
+      </span>
+    </a>
+
+    <div class="lte-user-panel">
+      @if (auth.adminUser(); as admin) {
+        <div class="user-row">
+          <span class="avatar-dot admin">AD</span>
+          <div class="user-meta">
+            <div class="user-name">{{ admin.full_name }}</div>
+            <div class="user-role">
+              <span class="dot green"></span> Admin · {{ admin.mobile_number }}
+            </div>
+          </div>
+        </div>
+        <button type="button" class="lte-side-btn danger" (click)="auth.logout(false)">
+          Sign Out
+        </button>
+      } @else {
+        <div class="user-row">
+          <span class="avatar-dot guest">GS</span>
+          <div class="user-meta">
+            <div class="user-name">Guest Operator</div>
+            <div class="user-role">
+              <span class="dot blue"></span> Scan &amp; Feed Access
+            </div>
+          </div>
+        </div>
+        <a routerLink="/login" class="lte-side-btn primary">Sample / OTP Login</a>
+      }
+    </div>
+
+    <div class="nav-section-label">MAIN NAVIGATION</div>
+    <nav class="lte-nav">
+      @for (item of navItems; track item.path) {
+        <a
+          class="lte-nav-link"
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+        >
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+      <button type="button" class="lte-nav-link guide-trigger" (click)="guideModal.open()">
+        <span class="nav-icon">DOC</span>
+        <span>How to Use (EN / हिंदी)</span>
+      </button>
+    </nav>
+
+    <div class="lte-telemetry">
+      <div class="nav-section-label" style="padding:0 0 0.35rem;">SYSTEM TELEMETRY</div>
+      @if (health(); as h) {
+        <div class="tel-row">
+          <span>API :7002</span>
+          <span class="status-chip" [class.ok]="!healthError()" [class.err]="healthError()">
+            {{ healthError() ? 'DOWN' : 'ONLINE' }}
+          </span>
+        </div>
+        <div class="tel-row">
+          <span>PostgreSQL</span>
+          <span class="status-chip" [class.ok]="h.postgres_connected" [class.err]="!h.postgres_connected">
+            {{ h.postgres_connected ? 'READY' : 'ERROR' }}
+          </span>
+        </div>
+        <div class="tel-row">
+          <span>ONNX Engine</span>
+          <span class="status-chip" [class.ok]="h.onnx_model_loaded" [class.warn]="!h.onnx_model_loaded">
+            {{ h.onnx_model_loaded ? 'LOADED' : 'MISSING' }}
+          </span>
+        </div>
+        <div class="tel-row">
+          <span>WS :7004</span>
+          <span class="status-chip" [class.ok]="h.ws_worker_reachable" [class.warn]="!h.ws_worker_reachable">
+            {{ h.ws_worker_reachable ? 'LIVE' : 'OFFLINE' }}
+          </span>
+        </div>
+      } @else {
+        <div class="tel-row">
+          <span>Backend :7002</span>
+          <span class="status-chip" [class.err]="healthError()" [class.warn]="!healthError()">
+            {{ healthError() ? 'OFFLINE' : 'CHECKING' }}
+          </span>
+        </div>
+      }
+    </div>
+  </aside>
+
+  <div class="lte-main">
+    <header class="lte-navbar">
+      <div class="navbar-left">
+        <a routerLink="/" class="mobile-brand brand-link" title="Go to Live Scanner Home">
+          <span class="brand-mark sm">A</span>
+          <span class="mobile-title">ai_anpr_system</span>
+        </a>
+        <div class="desktop-crumbs">
+          <a routerLink="/" class="crumb-home">Home</a>
+          <span>/</span>
+          <span>ANPR Portal</span>
+        </div>
+      </div>
+
+      <div class="navbar-right">
+        <button type="button" class="nav-pill-btn" (click)="guideModal.open()">
+          How to Use (EN/HI)
+        </button>
+
+        @if (health(); as h) {
+          <span class="status-chip hide-xs" [class.ok]="h.onnx_model_loaded" [class.warn]="!h.onnx_model_loaded">
+            ONNX {{ h.onnx_model_loaded ? 'OK' : 'WAIT' }}
+          </span>
+        }
+
+        @if (auth.isAuthenticated()) {
+          <button type="button" class="nav-pill-btn admin" (click)="auth.logout(false)">
+            Admin · Sign Out
+          </button>
+        } @else {
+          <a routerLink="/login" class="nav-pill-btn primary">Admin Login</a>
+        }
+      </div>
+    </header>
+
+    <main class="lte-content">
+      <router-outlet />
+    </main>
+
+    <footer class="lte-footer">
+      <span><strong>ai_anpr_system</strong> · Own-Model ANPR Engine (ONNX / GGUF)</span>
+      <span class="mono">Local IP Runtime</span>
+    </footer>
+  </div>
+
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    @for (item of navItems; track item.path) {
+      <a
+        class="bottom-nav-item"
+        [routerLink]="item.path"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: item.exact }"
+      >
+        <span class="bottom-icon">{{ item.icon }}</span>
+        <span class="bottom-label">{{ item.shortLabel }}</span>
+      </a>
+    }
+    <button
+      type="button"
+      class="bottom-nav-item guide-nav-btn"
+      [class.active]="guideModal.isOpen()"
+      (click)="guideModal.open()"
+    >
+      <span class="bottom-icon">DOC</span>
+      <span class="bottom-label">Guide</span>
+    </button>
+  </nav>
+
+  @if (guideModal.isOpen()) {
+    <div class="guide-modal-backdrop" (click)="guideModal.close()">
+      <div
+        class="guide-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="How to Use This Portal"
+        (click)="$event.stopPropagation()"
+      >
+        <app-portal-guide [isModal]="true" />
+      </div>
+    </div>
+  }
+</div>

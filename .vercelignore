@@ -1,0 +1,7 @@
+backend/
+ml_pipeline/
+certs/
+.git/
+*.ps1
+*.py
+*.txt

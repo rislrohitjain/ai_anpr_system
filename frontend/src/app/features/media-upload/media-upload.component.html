@@ -1,0 +1,162 @@
+<section class="upload-page">
+  <div class="page-head">
+    <div>
+      <h1>Photo, Handwritten &amp; Video Scan</h1>
+      <p class="subtitle">Mobile camera capture or batch file upload processed locally by our ONNX model</p>
+    </div>
+  </div>
+
+  <div class="mode-tabs">
+    <button type="button" class="tab-btn" [class.active]="mode() === 'image'" (click)="setMode('image')">
+      Photo Plate
+    </button>
+    <button type="button" class="tab-btn" [class.active]="mode() === 'handwritten'" (click)="setMode('handwritten')">
+      Handwritten Temp
+    </button>
+    <button type="button" class="tab-btn" [class.active]="mode() === 'video'" (click)="setMode('video')">
+      Video Stream
+    </button>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="alert-banner">{{ errorMessage() }}</div>
+  }
+
+  <div class="upload-grid">
+    <div class="card">
+      <div class="picker-zone">
+        @if (mode() !== 'video') {
+          <label class="capture-btn btn btn-secondary">
+            Capture With Camera
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              (change)="onFileSelected($event)"
+            />
+          </label>
+          <label class="capture-btn btn btn-secondary">
+            Choose Photo File
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              (change)="onFileSelected($event)"
+            />
+          </label>
+        } @else {
+          <label class="capture-btn btn btn-secondary">
+            Select Video (MP4 / WebM / MOV)
+            <input
+              type="file"
+              accept="video/*"
+              hidden
+              (change)="onFileSelected($event)"
+            />
+          </label>
+        }
+      </div>
+
+      <div class="form-row">
+        <label class="field">
+          <span>Camera / Gate Source</span>
+          <input type="text" [(ngModel)]="cameraSource" placeholder="gate-1-mobile" />
+        </label>
+      </div>
+
+      @if (selectedFile(); as file) {
+        <div class="file-meta">
+          <span>{{ file.name }}</span>
+          <span>{{ (file.size / 1024 / 1024).toFixed(2) }} MB</span>
+        </div>
+      }
+
+      @if (previewUrl(); as url) {
+        <div class="preview-stage">
+          <img #previewImg [src]="url" alt="Plate preview" (load)="onPreviewLoaded()" />
+          <canvas #previewCanvas class="preview-canvas"></canvas>
+        </div>
+      }
+
+      <button
+        type="button"
+        class="btn btn-primary submit-btn"
+        [disabled]="!selectedFile() || isUploading()"
+        (click)="submitUpload()"
+      >
+        {{ isUploading() ? 'Running Local ONNX + OCR...' : 'Analyze ' + (mode() | uppercase) }}
+      </button>
+    </div>
+
+    <div class="card">
+      <h2>Analysis Output</h2>
+
+      @if (imageResult(); as res) {
+        <div class="summary-bar">
+          <span class="status-chip info">{{ res.count }} detected</span>
+          <span class="status-chip ok">{{ res.saved_count }} saved</span>
+          <span class="status-chip info">{{ res.latency_ms }} ms</span>
+        </div>
+
+        @if (res.detections.length === 0) {
+          <p class="muted">No license plates detected above confidence threshold.</p>
+        } @else {
+          <div class="det-cards">
+            @for (det of res.detections; track $index) {
+              <div class="det-card">
+                <div class="det-row">
+                  <span class="plate-badge">{{ det.plate_number }}</span>
+                  <span class="status-chip" [class.ok]="!det.is_flagged" [class.warn]="det.is_flagged">
+                    {{ det.guardrail_status }}
+                  </span>
+                </div>
+                <div class="det-sub">
+                  <span>Overall: <strong>{{ (det.confidence * 100).toFixed(1) }}%</strong></span>
+                  <span>Detector: {{ (det.detector_confidence * 100).toFixed(0) }}%</span>
+                  <span>OCR: {{ (det.ocr_confidence * 100).toFixed(0) }}%</span>
+                </div>
+              </div>
+            }
+          </div>
+        }
+
+        @if (res.notes.length > 0) {
+          <div class="notes-box">
+            @for (note of res.notes; track $index) {
+              <div>{{ note }}</div>
+            }
+          </div>
+        }
+      } @else if (videoJob(); as job) {
+        <div class="summary-bar">
+          <span
+            class="status-chip"
+            [class.ok]="job.status === 'completed'"
+            [class.info]="job.status === 'processing'"
+            [class.err]="job.status === 'failed'"
+          >
+            {{ job.status }}
+          </span>
+          <span class="status-chip info">{{ job.detections_saved }} saved</span>
+        </div>
+
+        <div class="job-details">
+          <div>Processed Frames: <strong>{{ job.processed_frames }}</strong> / {{ job.total_frames || '?' }}</div>
+          @if (job.error) {
+            <div class="alert-banner">{{ job.error }}</div>
+          }
+          @if (job.unique_plates.length > 0) {
+            <div class="chips-wrap">
+              @for (p of job.unique_plates; track p) {
+                <span class="plate-badge">{{ p }}</span>
+              }
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="muted">Select or capture a photo, handwritten plate, or video to inspect detections.</p>
+      }
+    </div>
+  </div>
+</section>

@@ -1,0 +1,508 @@
+<section class="admin-page">
+  <div class="page-head">
+    <div>
+      <h1>Admin AI Studio &amp; Control</h1>
+      <p class="subtitle">Custom &amp; Base Models, Domain Trend Training, ONNX/GGUF Conversion, Local/Cloud Deployment &amp; Guardrails</p>
+    </div>
+    <div class="head-btns">
+      <button type="button" class="btn btn-info" (click)="triggerHotReload()">
+        Hot-Reload Runtime
+      </button>
+      <button type="button" class="btn btn-danger" (click)="auth.logout(true)">
+        Sign Out
+      </button>
+    </div>
+  </div>
+
+  <div class="admin-tabs">
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'studio'" (click)="activeTab.set('studio'); refreshMlStatus()">
+      Model Studio
+    </button>
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'deploy'" (click)="activeTab.set('deploy')">
+      Local / Cloud Config
+    </button>
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'hyper'" (click)="activeTab.set('hyper')">
+      Hyperparameters
+    </button>
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'guardrails'" (click)="activeTab.set('guardrails')">
+      Guardrails
+    </button>
+    <button type="button" class="tab-btn" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit'); loadAuditLogs()">
+      Audit Logs
+    </button>
+  </div>
+
+  @if (toastMessage()) {
+    <div class="toast-banner">{{ toastMessage() }}</div>
+  }
+  @if (errorMessage()) {
+    <div class="alert-banner">{{ errorMessage() }}</div>
+  }
+
+  @if (activeTab() === 'studio') {
+    @if (mlStatus(); as ml) {
+      <div class="lte-boxes">
+        <div class="small-box bg-info">
+          <div class="inner">
+            <h3>{{ ml.dataset.train_images }} / {{ ml.dataset.val_images }}</h3>
+            <p>Dataset (Train / Val)</p>
+          </div>
+          <button type="button" class="box-footer-btn" [disabled]="ml.job.status === 'running'" (click)="prepareDataset()">
+            Refresh HuggingFace Dataset →
+          </button>
+        </div>
+
+        <div class="small-box bg-primary">
+          <div class="inner">
+            <h3>{{ ml.models.base_model.exists ? 'READY' : 'NONE' }}</h3>
+            <p>Base Model (YOLOv8n)</p>
+          </div>
+          <div class="box-footer-text mono">base_plate_detector.pt</div>
+        </div>
+
+        <div class="small-box bg-success">
+          <div class="inner">
+            <h3>{{ ml.models.custom_domain_model.exists ? 'READY' : 'NONE' }}</h3>
+            <p>Custom Domain Model</p>
+          </div>
+          <div class="box-footer-text mono">finetuned_plate_detector.pt</div>
+        </div>
+
+        <div class="small-box bg-warning">
+          <div class="inner">
+            <h3>{{ ml.models.onnx_artifact.exists ? 'ONNX' : '-' }} / {{ ml.models.gguf_artifacts.length }} GGUF</h3>
+            <p>Converted Artifacts</p>
+          </div>
+          <div class="box-footer-text">Job: {{ ml.job.status | uppercase }}</div>
+        </div>
+      </div>
+    }
+
+    <div class="studio-grid">
+      <article class="card card-primary">
+        <div class="card-head">
+          <h2>1. Base Model Training (From Scratch)</h2>
+          <span class="status-chip info">yolov8n.yaml</span>
+        </div>
+        <p class="card-desc">
+          Trains the foundational license plate detector from random initialization across front, rear, slim, and wide plate geometries.
+        </p>
+        <div class="form-grid two-col-fields">
+          <label class="field">
+            <span>Epochs</span>
+            <input type="number" min="1" max="300" [(ngModel)]="baseTrainParams().epochs" />
+          </label>
+          <label class="field">
+            <span>Batch Size</span>
+            <input type="number" min="1" max="128" [(ngModel)]="baseTrainParams().batch" />
+          </label>
+          <label class="field">
+            <span>Image Size (imgsz)</span>
+            <input type="number" min="160" max="1280" step="32" [(ngModel)]="baseTrainParams().imgsz" />
+          </label>
+          <label class="field">
+            <span>Learning Rate (lr0)</span>
+            <input type="number" min="0.0001" max="0.2" step="0.001" [(ngModel)]="baseTrainParams().lr0" />
+          </label>
+        </div>
+        <button
+          type="button"
+          class="btn btn-primary full-btn"
+          [disabled]="mlStatus()?.job?.status === 'running'"
+          (click)="trainBaseModel()"
+        >
+          Train Base Model
+        </button>
+      </article>
+
+      <article class="card card-success">
+        <div class="card-head">
+          <h2>2. Domain-Specific Trend Training</h2>
+          <span class="status-chip ok">{{ domainSampleCountForPreset() }} Custom Samples</span>
+        </div>
+        <p class="card-desc">
+          Tailor your detector to Society Parking gates, visitor stickers, handwritten slips, and low-light cameras by uploading or capturing domain samples, then fine-tuning.
+        </p>
+        <div class="form-grid two-col-fields">
+          <label class="field full-span">
+            <span>Domain Trend Preset</span>
+            <select [ngModel]="domainTrainParams().domain_preset" (ngModelChange)="applyDomainPreset($event)">
+              <option value="society_parking">Society Parking System (Entry/Exit Gates, Stickers, Basement)</option>
+              <option value="indian_rto_angled">Indian RTO &amp; Angled Highway Plates</option>
+              <option value="handwritten_stickers">Handwritten Temporary &amp; Sticker Plates</option>
+              <option value="low_light_blur">Night / Low-Light &amp; Motion Blur</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Epochs</span>
+            <input type="number" min="1" max="300" [(ngModel)]="domainTrainParams().epochs" />
+          </label>
+          <label class="field">
+            <span>Tilt Degrees</span>
+            <input type="number" min="0" max="45" [(ngModel)]="domainTrainParams().degrees" />
+          </label>
+          <label class="field">
+            <span>Mosaic Ratio</span>
+            <input type="number" min="0" max="1" step="0.05" [(ngModel)]="domainTrainParams().mosaic" />
+          </label>
+          <label class="field">
+            <span>Freeze Backbone Layers</span>
+            <input type="number" min="0" max="20" [(ngModel)]="domainTrainParams().freeze" />
+          </label>
+        </div>
+
+        <div class="domain-capture-box">
+          <div class="capture-title">Add Domain Samples (Camera / Video / Photo / Handwritten)</div>
+          <div class="form-grid two-col-fields">
+            <label class="field">
+              <span>Plate Text Hint (Optional)</span>
+              <input
+                type="text"
+                [ngModel]="domainPlateHint()"
+                (ngModelChange)="domainPlateHint.set($event)"
+                placeholder="MH12AB1234"
+              />
+            </label>
+            <label class="field">
+              <span>Dataset Split</span>
+              <select [ngModel]="domainSampleSplit()" (ngModelChange)="domainSampleSplit.set($event)">
+                <option value="train">Train Set</option>
+                <option value="val">Validation Set</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="capture-actions">
+            @if (!domainCameraActive()) {
+              <button type="button" class="btn btn-info sm-btn" (click)="startDomainCamera()">
+                Live Camera
+              </button>
+            } @else {
+              <button type="button" class="btn btn-success sm-btn" [disabled]="isUploadingSample()" (click)="snapDomainCameraSample()">
+                Snap &amp; Add Sample
+              </button>
+              <button type="button" class="btn btn-danger sm-btn" (click)="stopDomainCamera()">
+                Close Cam
+              </button>
+            }
+
+            <label class="btn btn-secondary sm-btn">
+              Upload Photo(s)
+              <input type="file" accept="image/*" multiple hidden (change)="onDomainImageFilesSelected($event, 'photo')" />
+            </label>
+
+            <label class="btn btn-secondary sm-btn">
+              Handwritten Plate
+              <input type="file" accept="image/*" capture="environment" multiple hidden (change)="onDomainImageFilesSelected($event, 'handwritten')" />
+            </label>
+
+            <label class="btn btn-secondary sm-btn">
+              Take / Upload Video
+              <input type="file" accept="video/*" capture="environment" hidden (change)="onDomainVideoSelected($event)" />
+            </label>
+          </div>
+
+          @if (domainCameraActive()) {
+            <div class="domain-cam-preview">
+              <video #domainVideoEl playsinline muted autoplay></video>
+            </div>
+          }
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-success full-btn"
+          [disabled]="mlStatus()?.job?.status === 'running' || isUploadingSample()"
+          (click)="finetuneDomainModel()"
+        >
+          {{ isUploadingSample() ? 'Saving Training Samples...' : 'Run Domain-Specific Fine-Tuning' }}
+        </button>
+      </article>
+
+      <article class="card card-warning full-span-card">
+        <div class="card-head">
+          <h2>3. Convert Model (ONNX / GGUF) for Local or Cloud Runtime</h2>
+          <span class="status-chip warn">Export &amp; Package</span>
+        </div>
+        <div class="form-grid three-col-fields">
+          <label class="field">
+            <span>Target Format</span>
+            <select [(ngModel)]="convertParams().format">
+              <option value="onnx">ONNX (.onnx — Fast Edge &amp; Cloud)</option>
+              <option value="gguf">GGUF (.gguf + Ollama Modelfile)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Target Environment</span>
+            <select [(ngModel)]="convertParams().deployment_target">
+              <option value="local">Local Server / Edge Device</option>
+              <option value="cloud">Cloud / Remote GPU Cluster</option>
+            </select>
+          </label>
+          @if (convertParams().format === 'onnx') {
+            <label class="field">
+              <span>Export Image Size</span>
+              <input type="number" min="160" max="1280" step="32" [(ngModel)]="convertParams().imgsz" />
+            </label>
+          } @else {
+            <label class="field">
+              <span>GGUF Quantization</span>
+              <select [(ngModel)]="convertParams().quantization">
+                <option value="Q4_K_M">Q4_K_M (Balanced 4-bit)</option>
+                <option value="Q5_K_M">Q5_K_M (High Accuracy 5-bit)</option>
+                <option value="Q8_0">Q8_0 (Near-Lossless 8-bit)</option>
+                <option value="F16">F16 (Half Precision)</option>
+              </select>
+            </label>
+          }
+        </div>
+        @if (convertParams().format === 'gguf') {
+          <div class="form-grid two-col-fields" style="margin-top:0.75rem;">
+            <label class="field">
+              <span>GGUF / Ollama Model Name</span>
+              <input type="text" [(ngModel)]="convertParams().model_name" />
+            </label>
+          </div>
+        } @else {
+          <label class="toggle-row" style="margin-top:0.5rem;">
+            <input type="checkbox" [(ngModel)]="convertParams().simplify" />
+            <span>Enable ONNX Graph Simplification (onnxslim)</span>
+          </label>
+        }
+
+        <div class="convert-actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="mlStatus()?.job?.status === 'running'"
+            (click)="convertModel()"
+          >
+            Convert to {{ convertParams().format | uppercase }} ({{ convertParams().deployment_target | uppercase }})
+          </button>
+          <button type="button" class="btn btn-secondary" (click)="refreshMlStatus()">
+            Refresh Status
+          </button>
+        </div>
+
+        @if (mlStatus(); as ml) {
+          <div class="ml-console">
+            <div class="console-head">
+              <span>Pipeline Job: <strong>{{ ml.job.current_task || 'none' }}</strong></span>
+              <span
+                class="status-chip"
+                [class.ok]="ml.job.status === 'completed'"
+                [class.info]="ml.job.status === 'running'"
+                [class.err]="ml.job.status === 'failed'"
+              >
+                {{ ml.job.status }}
+              </span>
+            </div>
+            @if (ml.models.gguf_artifacts.length > 0) {
+              <div class="artifact-list">
+                GGUF Exports: <code class="mono">{{ ml.models.gguf_artifacts.join(', ') }}</code>
+                @if (ml.models.modelfile_exists) {
+                  · <code class="mono">Modelfile.anpr</code>
+                }
+              </div>
+            }
+            @if (ml.job.last_error) {
+              <div class="alert-banner" style="margin-top:0.5rem;">{{ ml.job.last_error }}</div>
+            }
+            @if (ml.job.last_output) {
+              <pre class="console-output mono">{{ ml.job.last_output }}</pre>
+            }
+          </div>
+        }
+      </article>
+    </div>
+  }
+
+  @if (activeTab() === 'deploy') {
+    <div class="two-col">
+      <div class="card card-primary">
+        <h2>Local vs Cloud Inference &amp; Model Config</h2>
+        <div class="form-grid">
+          <label class="field">
+            <span>Config Profile Name</span>
+            <input type="text" [(ngModel)]="modelConfig().config_name" />
+          </label>
+          <label class="field">
+            <span>Deployment Target</span>
+            <select [(ngModel)]="modelConfig().deployment_target">
+              <option value="local">Local Server (Own ONNX / Local GGUF)</option>
+              <option value="cloud">Cloud / Remote Inference Host</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Active Artifact Format</span>
+            <select [(ngModel)]="modelConfig().export_format">
+              <option value="onnx">ONNX (.onnx)</option>
+              <option value="gguf">GGUF (.gguf)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Base Model Path</span>
+            <input type="text" [(ngModel)]="modelConfig().base_model_path" />
+          </label>
+          <label class="field">
+            <span>Active Custom / Exported Model Path</span>
+            <input type="text" [(ngModel)]="modelConfig().model_path" />
+          </label>
+          @if (modelConfig().deployment_target === 'cloud') {
+            <label class="field">
+              <span>Cloud Inference Endpoint URL</span>
+              <input type="text" [(ngModel)]="modelConfig().cloud_endpoint" placeholder="https://anpr-gpu.internal/infer" />
+            </label>
+          }
+          <label class="field">
+            <span>OCR Engine</span>
+            <select [(ngModel)]="modelConfig().ocr_engine">
+              <option value="easyocr">EasyOCR (Local)</option>
+              <option value="easyocr+deskew">EasyOCR + Deskew</option>
+            </select>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" [(ngModel)]="modelConfig().local_llm_enabled" />
+            <span>Enable Local Ollama / GGUF OCR Post-Processing</span>
+          </label>
+          <label class="field">
+            <span>Ollama / GGUF Model Name</span>
+            <input type="text" [(ngModel)]="modelConfig().local_llm_model_name" placeholder="anpr-local-ocr" />
+          </label>
+          <label class="field">
+            <span>Local Ollama Endpoint</span>
+            <input type="text" [(ngModel)]="modelConfig().local_llm_endpoint" />
+          </label>
+        </div>
+        <button type="button" class="btn btn-primary full-btn" (click)="saveModelConfig()">
+          Save &amp; Hot-Reload Deployment Config
+        </button>
+      </div>
+
+      <div class="card card-info">
+        <h2>Authorize Admin Mobile (OTP)</h2>
+        <p class="card-desc">Add or update mobile numbers permitted to sign in via OTP.</p>
+        <div class="form-grid">
+          <label class="field">
+            <span>Mobile Number</span>
+            <input type="text" [ngModel]="newAdminMobile()" (ngModelChange)="newAdminMobile.set($event)" placeholder="9876543211" />
+          </label>
+          <label class="field">
+            <span>Admin Name</span>
+            <input type="text" [ngModel]="newAdminName()" (ngModelChange)="newAdminName.set($event)" placeholder="Night Shift Admin" />
+          </label>
+        </div>
+        <button type="button" class="btn btn-info full-btn" (click)="registerAdminMobile()">
+          Add / Update Admin Mobile
+        </button>
+      </div>
+    </div>
+  }
+
+  @if (activeTab() === 'hyper') {
+    <div class="card card-primary">
+      <h2>Runtime Inference Hyperparameters</h2>
+      <div class="form-grid two-col-fields">
+        <label class="field">
+          <span>Confidence Threshold ({{ hyperparameters().conf_threshold }})</span>
+          <input type="range" min="0.05" max="0.95" step="0.01" [(ngModel)]="hyperparameters().conf_threshold" />
+        </label>
+        <label class="field">
+          <span>IoU Threshold ({{ hyperparameters().iou_threshold }})</span>
+          <input type="range" min="0.1" max="0.95" step="0.01" [(ngModel)]="hyperparameters().iou_threshold" />
+        </label>
+        <label class="field">
+          <span>OCR Min Confidence ({{ hyperparameters().ocr_min_confidence }})</span>
+          <input type="range" min="0.05" max="0.95" step="0.01" [(ngModel)]="hyperparameters().ocr_min_confidence" />
+        </label>
+        <label class="field">
+          <span>Input Image Size (imgsz)</span>
+          <input type="number" min="160" max="1280" step="32" [(ngModel)]="hyperparameters().imgsz" />
+        </label>
+        <label class="field">
+          <span>Video Frame Skip</span>
+          <input type="number" min="1" max="60" [(ngModel)]="hyperparameters().frame_skip" />
+        </label>
+        <label class="field">
+          <span>Dedupe Window (sec)</span>
+          <input type="number" min="0" max="3600" [(ngModel)]="hyperparameters().dedupe_window_sec" />
+        </label>
+        <label class="field">
+          <span>Max Detections Per Frame</span>
+          <input type="number" min="1" max="50" [(ngModel)]="hyperparameters().max_detections" />
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" [(ngModel)]="hyperparameters().rotation_correction" />
+          <span>Enable Tilt / Rotation Deskew Correction</span>
+        </label>
+      </div>
+      <button type="button" class="btn btn-primary full-btn" (click)="saveHyperparameters()">
+        Save Hyperparameters
+      </button>
+    </div>
+  }
+
+  @if (activeTab() === 'guardrails') {
+    <div class="card card-warning">
+      <h2>Input/Output Guardrails</h2>
+      <div class="form-grid two-col-fields">
+        <label class="field">
+          <span>Min Plate Length</span>
+          <input type="number" min="1" max="20" [(ngModel)]="guardrails().min_plate_length" />
+        </label>
+        <label class="field">
+          <span>Max Plate Length</span>
+          <input type="number" min="2" max="32" [(ngModel)]="guardrails().max_plate_length" />
+        </label>
+        <label class="field">
+          <span>Allowed Plate Regex</span>
+          <input type="text" [(ngModel)]="guardrails().allowed_regex" />
+        </label>
+        <label class="field">
+          <span>Block Duplicate Within (sec)</span>
+          <input type="number" min="0" max="3600" [(ngModel)]="guardrails().block_duplicate_within_sec" />
+        </label>
+        <label class="field">
+          <span>Max Upload Size (MB)</span>
+          <input type="number" min="1" max="500" [(ngModel)]="guardrails().max_upload_size_mb" />
+        </label>
+        <label class="field">
+          <span>Auto-Flag Low Confidence Below ({{ guardrails().auto_flag_low_conf_below }})</span>
+          <input type="range" min="0.1" max="0.95" step="0.01" [(ngModel)]="guardrails().auto_flag_low_conf_below" />
+        </label>
+        <label class="field">
+          <span>Rate Limit (requests / min)</span>
+          <input type="number" min="5" max="5000" [(ngModel)]="guardrails().rate_limit_per_min" />
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" [(ngModel)]="guardrails().indian_plate_strict_mode" />
+          <span>Strict Indian RTO / BH Pattern Flagging</span>
+        </label>
+      </div>
+      <button type="button" class="btn btn-primary full-btn" (click)="saveGuardrails()">
+        Save Guardrails
+      </button>
+    </div>
+  }
+
+  @if (activeTab() === 'audit') {
+    <div class="card card-info">
+      <h2>Configuration &amp; Audit History</h2>
+      @if (auditLogs().length === 0) {
+        <p class="muted">No audit events logged yet.</p>
+      } @else {
+        <div class="audit-list">
+          @for (log of auditLogs(); track log.id) {
+            <div class="audit-item">
+              <div class="audit-top">
+                <span class="status-chip info">{{ log.action }}</span>
+                <span class="muted">{{ log.created_at | date: 'medium' }}</span>
+              </div>
+              <pre class="audit-json mono">{{ log.details | json }}</pre>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</section>

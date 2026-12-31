@@ -1,0 +1,155 @@
+<section class="scanner-page">
+  <div class="page-head">
+    <div>
+      <h1>Live Camera Scanner</h1>
+      <p class="subtitle">Real-time mobile &amp; desktop stream via WS :7004 with HTTP :7002 fallback</p>
+    </div>
+    <div class="head-badges">
+      <span
+        class="status-chip"
+        [class.ok]="transportMode() === 'websocket'"
+        [class.info]="transportMode() === 'http-fallback'"
+        [class.warn]="transportMode() === 'idle'"
+      >
+        {{
+          transportMode() === 'websocket'
+            ? 'WS :7004 LIVE'
+            : transportMode() === 'http-fallback'
+              ? 'HTTP :7002 FALLBACK'
+              : 'STANDBY'
+        }}
+      </span>
+      @if (lastLatencyMs() !== null) {
+        <span class="status-chip info">{{ lastLatencyMs() }} ms</span>
+      }
+    </div>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="alert-banner">
+      <div>{{ errorMessage() }}</div>
+      @if (httpsUrlHint(); as httpsUrl) {
+        <div style="margin-top:0.45rem;">
+          Switch to secure URL: <a [href]="httpsUrl" style="font-weight:700;color:#721c24;">{{ httpsUrl }}</a>
+        </div>
+      }
+    </div>
+  }
+
+  <div class="scanner-grid">
+    <div class="card viewport-card">
+      <div class="video-stage">
+        <video #videoEl playsinline muted autoplay class="video-feed"></video>
+        <canvas #overlayEl class="bbox-overlay"></canvas>
+        @if (!isScanning()) {
+          <div class="standby-overlay">
+            <div class="standby-ring">CAM</div>
+            <p>Tap Start Scanner to stream rear camera frames</p>
+          </div>
+        }
+      </div>
+
+      <div class="controls-bar">
+        @if (!isScanning()) {
+          <button type="button" class="btn btn-primary" (click)="startScanner()">
+            Start Scanner
+          </button>
+        } @else {
+          <button type="button" class="btn btn-danger" (click)="stopScanner()">
+            Stop Scanner
+          </button>
+        }
+
+        <button type="button" class="btn btn-secondary" (click)="toggleCameraFacing()">
+          Flip ({{ facingMode() === 'environment' ? 'Rear' : 'Front' }})
+        </button>
+
+        @if (torchSupported()) {
+          <button type="button" class="btn btn-secondary" (click)="toggleTorch()">
+            Torch: {{ torchEnabled() ? 'ON' : 'OFF' }}
+          </button>
+        }
+
+        @if (isScanning()) {
+          <button type="button" class="btn btn-secondary" (click)="captureSingleFrame()">
+            Snap Frame
+          </button>
+        }
+
+        <label class="btn btn-secondary" style="margin:0;">
+          Native Camera Snap
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            (change)="onFallbackPhotoSelected($event)"
+          />
+        </label>
+      </div>
+
+      <div class="stream-options">
+        <label class="field-inline">
+          <span>Camera Source</span>
+          <input type="text" [(ngModel)]="cameraSource" placeholder="mobile-rear-cam" />
+        </label>
+        <label class="field-inline">
+          <span>Interval</span>
+          <select [ngModel]="intervalMs()" (ngModelChange)="onIntervalChange($event)">
+            <option [value]="350">Fast (350ms)</option>
+            <option [value]="700">Balanced (700ms)</option>
+            <option [value]="1200">Eco (1200ms)</option>
+          </select>
+        </label>
+        <label class="toggle-inline">
+          <input type="checkbox" [ngModel]="saveDetections()" (ngModelChange)="saveDetections.set($event)" />
+          <span>Auto-save to PostgreSQL</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card results-card">
+      <div class="results-head">
+        <h2>Live Detections</h2>
+        <span class="status-chip info">{{ detections().length }} found</span>
+      </div>
+
+      @if (detections().length === 0) {
+        <div class="empty-state">
+          Point camera at a front, rear, tilted, or handwritten plate to detect in real time.
+        </div>
+      } @else {
+        <div class="detection-list">
+          @for (item of detections(); track $index) {
+            <div class="detection-item">
+              <div class="det-top">
+                <span class="plate-badge">{{ item.plate_number }}</span>
+                <span
+                  class="status-chip"
+                  [class.ok]="!item.is_flagged && item.saved"
+                  [class.warn]="item.is_flagged || item.is_duplicate"
+                >
+                  {{ item.guardrail_status }}
+                </span>
+              </div>
+              <div class="det-meta">
+                <span>Conf: <strong>{{ (item.confidence * 100).toFixed(1) }}%</strong></span>
+                <span>Det: {{ (item.detector_confidence * 100).toFixed(0) }}%</span>
+                <span>OCR: {{ (item.ocr_confidence * 100).toFixed(0) }}%</span>
+                <span>{{ item.saved ? 'Saved #' + item.plate_id : 'Not saved' }}</span>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      @if (notes().length > 0) {
+        <div class="notes-box">
+          @for (n of notes(); track $index) {
+            <div class="note-line">{{ n }}</div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</section>

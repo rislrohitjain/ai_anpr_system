@@ -1,7 +1,7 @@
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   DashboardStatsResponse,
   DetectedPlateRecord,
@@ -19,6 +19,7 @@ import { AuthService } from '../../core/services/auth.service';
 export class DetectionsFeedComponent implements OnInit, OnDestroy {
   private readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly plates = signal<DetectedPlateRecord[]>([]);
@@ -31,7 +32,13 @@ export class DetectionsFeedComponent implements OnInit, OnDestroy {
   readonly errorMessage = signal<string | null>(null);
 
   ngOnInit(): void {
-    this.loadAll();
+    this.route.queryParamMap.subscribe((params) => {
+      const t = params.get('type') || '';
+      if (['', 'camera', 'image', 'handwritten', 'video'].includes(t)) {
+        this.inputType.set(t);
+      }
+      this.loadAll();
+    });
     this.syncAutoRefresh();
   }
 

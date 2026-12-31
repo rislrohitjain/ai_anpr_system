@@ -9,6 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   AuditLogRecord,
   Guardrails,
@@ -30,6 +31,7 @@ import { AuthService } from '../../core/services/auth.service';
 export class AdminControlComponent implements OnInit, OnDestroy {
   readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private domainCamStream: MediaStream | null = null;
 
@@ -119,6 +121,15 @@ export class AdminControlComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      const tab = params.get('tab');
+      if (tab === 'studio' || tab === 'deploy' || tab === 'hyper' || tab === 'guardrails' || tab === 'audit') {
+        this.activeTab.set(tab);
+        if (tab === 'audit') {
+          this.loadAuditLogs();
+        }
+      }
+    });
     this.loadAllConfigs();
   }
 

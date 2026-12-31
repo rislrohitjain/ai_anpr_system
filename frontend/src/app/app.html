@@ -1,12 +1,21 @@
-<div class="lte-wrapper">
-  <aside class="lte-sidebar">
-    <a routerLink="/" class="lte-brand brand-link" title="Go to Live Scanner Home">
-      <span class="brand-mark">A</span>
-      <span class="brand-copy">
-        <strong>ai_anpr_system</strong>
-        <small>AdminLTE ANPR Console</small>
-      </span>
-    </a>
+<div class="lte-wrapper" [class.sidebar-collapsed]="desktopSidebarCollapsed()">
+  @if (mobileDrawerOpen()) {
+    <div class="drawer-backdrop" (click)="closeDrawer()"></div>
+  }
+
+  <aside class="lte-sidebar" [class.drawer-open]="mobileDrawerOpen()">
+    <div class="sidebar-header-row">
+      <a routerLink="/" class="lte-brand brand-link" title="Go to Live Scanner Home" (click)="closeDrawer()">
+        <span class="brand-mark">A</span>
+        <span class="brand-copy">
+          <strong>ai_anpr_system</strong>
+          <small>AdminLTE ANPR Console</small>
+        </span>
+      </a>
+      <button type="button" class="drawer-close-btn" aria-label="Close Menu" (click)="closeDrawer()">
+        ✕
+      </button>
+    </div>
 
     <div class="lte-user-panel">
       @if (auth.adminUser(); as admin) {
@@ -19,7 +28,7 @@
             </div>
           </div>
         </div>
-        <button type="button" class="lte-side-btn danger" (click)="auth.logout(false)">
+        <button type="button" class="lte-side-btn danger" (click)="auth.logout(false); closeDrawer()">
           Sign Out
         </button>
       } @else {
@@ -32,27 +41,72 @@
             </div>
           </div>
         </div>
-        <a routerLink="/login" class="lte-side-btn primary">Sample / OTP Login</a>
+        <a routerLink="/login" class="lte-side-btn primary" (click)="closeDrawer()">Sample / OTP Login</a>
       }
     </div>
 
-    <div class="nav-section-label">MAIN NAVIGATION</div>
-    <nav class="lte-nav">
-      @for (item of navItems; track item.path) {
-        <a
-          class="lte-nav-link"
-          [routerLink]="item.path"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: item.exact }"
-        >
-          <span class="nav-icon">{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
-        </a>
+    <div class="nav-section-label">INTERACTIVE MENU</div>
+    <nav class="lte-nav" aria-label="Main Menu and Submenus">
+      @for (group of menuGroups; track group.id) {
+        <div class="menu-group">
+          <div class="menu-parent-row">
+            @if (group.path) {
+              <a
+                class="lte-nav-link"
+                [routerLink]="group.path"
+                routerLinkActive="active"
+                [routerLinkActiveOptions]="{ exact: !!group.exact }"
+                (click)="closeDrawer()"
+              >
+                <span class="nav-icon">{{ group.icon }}</span>
+                <span class="nav-label">{{ group.label }}</span>
+              </a>
+            } @else {
+              <button type="button" class="lte-nav-link" (click)="toggleMenuGroup(group.id)">
+                <span class="nav-icon">{{ group.icon }}</span>
+                <span class="nav-label">{{ group.label }}</span>
+              </button>
+            }
+
+            @if (group.children?.length) {
+              <button
+                type="button"
+                class="submenu-caret-btn"
+                [class.expanded]="isMenuExpanded(group.id)"
+                [attr.aria-expanded]="isMenuExpanded(group.id)"
+                [attr.aria-label]="'Toggle ' + group.label + ' submenu'"
+                (click)="toggleMenuGroup(group.id)"
+              >
+                ▾
+              </button>
+            }
+          </div>
+
+          @if (group.children?.length && isMenuExpanded(group.id)) {
+            <div class="submenu-list">
+              @for (sub of group.children; track sub.label) {
+                @if (sub.externalHref) {
+                  <a
+                    class="submenu-link"
+                    [href]="sub.externalHref"
+                    target="_blank"
+                    rel="noopener"
+                    (click)="closeDrawer()"
+                  >
+                    <span class="sub-dot">○</span>
+                    <span>{{ sub.label }}</span>
+                  </a>
+                } @else {
+                  <button type="button" class="submenu-link" (click)="onSubMenuClick(sub)">
+                    <span class="sub-dot">○</span>
+                    <span>{{ sub.label }}</span>
+                  </button>
+                }
+              }
+            </div>
+          }
+        </div>
       }
-      <button type="button" class="lte-nav-link guide-trigger" (click)="guideModal.open()">
-        <span class="nav-icon">DOC</span>
-        <span>How to Use (EN / हिंदी)</span>
-      </button>
     </nav>
 
     <div class="lte-telemetry">
@@ -84,7 +138,7 @@
         </div>
       } @else {
         <div class="tel-row">
-          <span>Backend :7002</span>
+          <span>Backend</span>
           <span class="status-chip" [class.err]="healthError()" [class.warn]="!healthError()">
             {{ healthError() ? 'OFFLINE' : 'CHECKING' }}
           </span>
@@ -96,10 +150,20 @@
   <div class="lte-main">
     <header class="lte-navbar">
       <div class="navbar-left">
+        <button
+          type="button"
+          class="menu-toggle-btn"
+          aria-label="Toggle Menu"
+          (click)="toggleSidebarMode()"
+        >
+          ☰
+        </button>
+
         <a routerLink="/" class="mobile-brand brand-link" title="Go to Live Scanner Home">
           <span class="brand-mark sm">A</span>
           <span class="mobile-title">ai_anpr_system</span>
         </a>
+
         <div class="desktop-crumbs">
           <a routerLink="/" class="crumb-home">Home</a>
           <span>/</span>
@@ -109,7 +173,7 @@
 
       <div class="navbar-right">
         <button type="button" class="nav-pill-btn" (click)="guideModal.open()">
-          How to Use (EN/HI)
+          Guide (EN/HI)
         </button>
 
         @if (health(); as h) {
@@ -120,10 +184,10 @@
 
         @if (auth.isAuthenticated()) {
           <button type="button" class="nav-pill-btn admin" (click)="auth.logout(false)">
-            Admin · Sign Out
+            Admin · Out
           </button>
         } @else {
-          <a routerLink="/login" class="nav-pill-btn primary">Admin Login</a>
+          <a routerLink="/login" class="nav-pill-btn primary">Login</a>
         }
       </div>
     </header>
@@ -134,7 +198,7 @@
           <div class="cloud-api-copy">
             <strong>Backend API Not Connected ({{ api.activeApiOrigin }})</strong>
             <span>
-              Vercel hosts the Angular UI. Enter your public FastAPI HTTPS tunnel URL (ngrok/Cloudflare) or trust your local LAN API
+              Enter your public FastAPI HTTPS URL or trust local LAN API
               (<a [href]="api.activeApiOrigin + '/api/health'" target="_blank" rel="noopener">Trust :7002</a>).
             </span>
           </div>
@@ -154,13 +218,20 @@
     </main>
 
     <footer class="lte-footer">
-      <span><strong>ai_anpr_system</strong> · Own-Model ANPR Engine (ONNX / GGUF)</span>
-      <span class="mono">Local IP Runtime</span>
+      <div class="footer-learning">
+        <strong>THIS PORTAL IS FOR LEARNING PURPOSES ONLY</strong> — AI Forward Software Engineer - Rohit Jain
+      </div>
+      <div class="footer-owner">
+        Owned &amp; Built by
+        <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener">Rohit Jain</a>
+        <span class="footer-dot">•</span>
+        <a href="https://rohitjain-resume.vercel.app/" target="_blank" rel="noopener" class="mono">https://rohitjain-resume.vercel.app/</a>
+      </div>
     </footer>
   </div>
 
-  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
-    @for (item of navItems; track item.path) {
+  <nav class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
+    @for (item of bottomNavItems; track item.path) {
       <a
         class="bottom-nav-item"
         [routerLink]="item.path"
@@ -168,17 +239,17 @@
         [routerLinkActiveOptions]="{ exact: item.exact }"
       >
         <span class="bottom-icon">{{ item.icon }}</span>
-        <span class="bottom-label">{{ item.shortLabel }}</span>
+        <span class="bottom-label">{{ item.label }}</span>
       </a>
     }
     <button
       type="button"
       class="bottom-nav-item guide-nav-btn"
-      [class.active]="guideModal.isOpen()"
-      (click)="guideModal.open()"
+      [class.active]="mobileDrawerOpen()"
+      (click)="toggleSidebarMode()"
     >
-      <span class="bottom-icon">DOC</span>
-      <span class="bottom-label">Guide</span>
+      <span class="bottom-icon">☰</span>
+      <span class="bottom-label">Menu</span>
     </button>
   </nav>
 

@@ -3,11 +3,13 @@ import {
   Component,
   ElementRef,
   OnDestroy,
+  OnInit,
   ViewChild,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   DetectImageResponse,
   PlateDetectionItem,
@@ -22,8 +24,9 @@ import { AnprApiService } from '../../core/services/anpr-api.service';
   templateUrl: './media-upload.component.html',
   styleUrl: './media-upload.component.scss',
 })
-export class MediaUploadComponent implements OnDestroy {
+export class MediaUploadComponent implements OnInit, OnDestroy {
   private readonly api = inject(AnprApiService);
+  private readonly route = inject(ActivatedRoute);
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
   @ViewChild('previewImg') previewImgRef?: ElementRef<HTMLImageElement>;
@@ -37,6 +40,17 @@ export class MediaUploadComponent implements OnDestroy {
   readonly errorMessage = signal<string | null>(null);
   readonly imageResult = signal<DetectImageResponse | null>(null);
   readonly videoJob = signal<VideoJobStatus | null>(null);
+
+  ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      const m = params.get('mode');
+      if (m === 'image' || m === 'handwritten' || m === 'video') {
+        if (this.mode() !== m) {
+          this.setMode(m);
+        }
+      }
+    });
+  }
 
   setMode(next: 'image' | 'handwritten' | 'video'): void {
     this.mode.set(next);

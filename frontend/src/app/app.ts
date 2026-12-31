@@ -1,12 +1,30 @@
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthResponse } from './core/models/anpr.models';
 import { AnprApiService } from './core/services/anpr-api.service';
 import { AuthService } from './core/services/auth.service';
 import { GuideModalService } from './core/services/guide-modal.service';
 import { PortalGuideComponent } from './features/portal-guide/portal-guide.component';
+
+interface SubMenuItem {
+  label: string;
+  path?: string;
+  queryParams?: Record<string, string>;
+  externalHref?: string;
+  action?: 'guide-en' | 'guide-hi';
+}
+
+interface NavMenuGroup {
+  id: string;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  path?: string;
+  exact?: boolean;
+  children?: SubMenuItem[];
+}
 
 @Component({
   selector: 'app-root',
@@ -19,6 +37,7 @@ export class App implements OnInit, OnDestroy {
   readonly api = inject(AnprApiService);
   readonly auth = inject(AuthService);
   readonly guideModal = inject(GuideModalService);
+  private readonly router = inject(Router);
   private healthTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly health = signal<HealthResponse | null>(null);
@@ -26,17 +45,98 @@ export class App implements OnInit, OnDestroy {
   readonly apiOriginInput = signal(this.api.activeApiOrigin);
   readonly showBackendBar = signal(false);
 
-  readonly navItems = [
-    { path: '/', label: 'Live Scan', shortLabel: 'Scan', icon: 'CAM', exact: true },
-    { path: '/upload', label: 'Upload Media', shortLabel: 'Upload', icon: 'UP', exact: false },
-    { path: '/plates', label: 'Detections Feed', shortLabel: 'Feed', icon: 'LOG', exact: false },
-    { path: '/admin', label: 'AI Control', shortLabel: 'Admin', icon: 'CFG', exact: false },
+  readonly mobileDrawerOpen = signal(false);
+  readonly desktopSidebarCollapsed = signal(false);
+  readonly expandedMenus = signal<Record<string, boolean>>({
+    scanner: true,
+    upload: true,
+    plates: false,
+    admin: true,
+    docs: false,
+  });
+
+  readonly menuGroups: NavMenuGroup[] = [
+    {
+      id: 'scanner',
+      label: 'Live Scanner',
+      shortLabel: 'Scan',
+      icon: 'CAM',
+      path: '/',
+      exact: true,
+      children: [
+        { label: 'Live Camera Stream', path: '/' },
+        { label: 'Photo / Snap Capture', path: '/upload', queryParams: { mode: 'image' } },
+      ],
+    },
+    {
+      id: 'upload',
+      label: 'Upload & Media',
+      shortLabel: 'Upload',
+      icon: 'UP',
+      path: '/upload',
+      children: [
+        { label: 'Photo Plate Scan', path: '/upload', queryParams: { mode: 'image' } },
+        { label: 'Handwritten Temp Plate', path: '/upload', queryParams: { mode: 'handwritten' } },
+        { label: 'Video Stream Analysis', path: '/upload', queryParams: { mode: 'video' } },
+      ],
+    },
+    {
+      id: 'plates',
+      label: 'Detections Feed',
+      shortLabel: 'Feed',
+      icon: 'LOG',
+      path: '/plates',
+      children: [
+        { label: 'All Detected Plates', path: '/plates' },
+        { label: 'Camera Detections', path: '/plates', queryParams: { type: 'camera' } },
+        { label: 'Photo Detections', path: '/plates', queryParams: { type: 'image' } },
+        { label: 'Handwritten Plates', path: '/plates', queryParams: { type: 'handwritten' } },
+        { label: 'Video Detections', path: '/plates', queryParams: { type: 'video' } },
+      ],
+    },
+    {
+      id: 'admin',
+      label: 'Admin & AI Studio',
+      shortLabel: 'Admin',
+      icon: 'CFG',
+      path: '/admin',
+      children: [
+        { label: 'Model Studio (Base / Domain)', path: '/admin', queryParams: { tab: 'studio' } },
+        { label: 'Local / Cloud Config', path: '/admin', queryParams: { tab: 'deploy' } },
+        { label: 'Hyperparameters', path: '/admin', queryParams: { tab: 'hyper' } },
+        { label: 'Guardrails & Rules', path: '/admin', queryParams: { tab: 'guardrails' } },
+        { label: 'Audit Logs', path: '/admin', queryParams: { tab: 'audit' } },
+        { label: 'Admin OTP Login & APIs', path: '/login' },
+      ],
+    },
+    {
+      id: 'docs',
+      label: 'Portal & API Docs',
+      shortLabel: 'Docs',
+      icon: 'DOC',
+      children: [
+        { label: 'How to Use (English)', action: 'guide-en' },
+        { label: 'उपयोग गाइड (हिंदी)', action: 'guide-hi' },
+        { label: 'Swagger UI (/docs)', externalHref: this.api.swaggerUrl },
+        { label: 'OpenAPI JSON', externalHref: this.api.openApiUrl },
+      ],
+    },
+  ];
+
+  readonly bottomNavItems = [
+    { path: '/', label: 'Scan', icon: 'CAM', exact: true },
+    { path: '/upload', label: 'Upload', icon: 'UP', exact: false },
+    { path: '/plates', label: 'Feed', icon: 'LOG', exact: false },
+    { path: '/admin', label: 'Admin', icon: 'CFG', exact: false },
   ];
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
     if (this.guideModal.isOpen()) {
       this.guideModal.close();
+    }
+    if (this.mobileDrawerOpen()) {
+      this.mobileDrawerOpen.set(false);
     }
   }
 
@@ -49,6 +149,44 @@ export class App implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.healthTimer) {
       clearInterval(this.healthTimer);
+    }
+  }
+
+  toggleMenuGroup(id: string): void {
+    const current = this.expandedMenus();
+    this.expandedMenus.set({ ...current, [id]: !current[id] });
+  }
+
+  isMenuExpanded(id: string): boolean {
+    return Boolean(this.expandedMenus()[id]);
+  }
+
+  toggleSidebarMode(): void {
+    if (typeof window !== 'undefined' && window.innerWidth < 992) {
+      this.mobileDrawerOpen.set(!this.mobileDrawerOpen());
+    } else {
+      this.desktopSidebarCollapsed.set(!this.desktopSidebarCollapsed());
+    }
+  }
+
+  closeDrawer(): void {
+    this.mobileDrawerOpen.set(false);
+  }
+
+  onSubMenuClick(sub: SubMenuItem): void {
+    if (sub.action === 'guide-en') {
+      this.guideModal.open('en');
+      this.closeDrawer();
+      return;
+    }
+    if (sub.action === 'guide-hi') {
+      this.guideModal.open('hi');
+      this.closeDrawer();
+      return;
+    }
+    if (sub.path) {
+      this.router.navigate([sub.path], { queryParams: sub.queryParams || {} });
+      this.closeDrawer();
     }
   }
 

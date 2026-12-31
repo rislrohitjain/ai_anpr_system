@@ -199,6 +199,8 @@ export interface AdminUserRecord {
   created_at: string;
 }
 
+export type ModelDownloadType = 'base' | 'finetuned' | 'onnx' | 'gguf' | 'all';
+
 export interface MlStudioStatus {
   job: {
     status: string;
@@ -215,10 +217,12 @@ export interface MlStudioStatus {
     domain_samples?: Record<string, number>;
   };
   models: {
-    base_model: { name: string; path: string; exists: boolean };
-    custom_domain_model: { name: string; path: string; exists: boolean };
-    onnx_artifact: { name: string; path: string; exists: boolean };
+    base_model: { name: string; path: string; exists: boolean; size_bytes?: number };
+    custom_domain_model: { name: string; path: string; exists: boolean; size_bytes?: number };
+    onnx_artifact: { name: string; path: string; exists: boolean; size_bytes?: number };
+    onnx_artifacts?: string[];
     gguf_artifacts: string[];
+    gguf_size_bytes?: number;
     modelfile_exists: boolean;
   };
 }

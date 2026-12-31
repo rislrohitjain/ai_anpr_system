@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
@@ -13,6 +13,7 @@ import {
   MlServiceHealth,
   MlStudioStatus,
   ModelConfig,
+  ModelDownloadType,
   PlatesListResponse,
   VideoJobStatus,
   VideoUploadResponse,
@@ -214,6 +215,13 @@ export class AnprApiService {
       `${this.apiBase}/admin/ml/convert`,
       payload
     );
+  }
+
+  downloadModelZip(modelType: ModelDownloadType): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.apiBase}/admin/ml/download/${modelType}`, {
+      responseType: 'blob',
+      observe: 'response',
+    });
   }
 
   uploadDomainImageSample(

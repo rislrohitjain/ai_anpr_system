@@ -57,7 +57,14 @@
             <h3>{{ ml.models.base_model.exists ? 'READY' : 'NONE' }}</h3>
             <p>Base Model (YOLOv8n)</p>
           </div>
-          <div class="box-footer-text mono">base_plate_detector.pt</div>
+          <button
+            type="button"
+            class="box-footer-btn"
+            [disabled]="!ml.models.base_model.exists || downloadingModel() !== null"
+            (click)="downloadModelZip('base')"
+          >
+            {{ downloadingModel() === 'base' ? 'Packaging ZIP...' : 'Download base_plate_detector.pt (.zip) ↓' }}
+          </button>
         </div>
 
         <div class="small-box bg-success">
@@ -65,7 +72,14 @@
             <h3>{{ ml.models.custom_domain_model.exists ? 'READY' : 'NONE' }}</h3>
             <p>Custom Domain Model</p>
           </div>
-          <div class="box-footer-text mono">finetuned_plate_detector.pt</div>
+          <button
+            type="button"
+            class="box-footer-btn"
+            [disabled]="!ml.models.custom_domain_model.exists || downloadingModel() !== null"
+            (click)="downloadModelZip('finetuned')"
+          >
+            {{ downloadingModel() === 'finetuned' ? 'Packaging ZIP...' : 'Download finetuned_plate_detector.pt (.zip) ↓' }}
+          </button>
         </div>
 
         <div class="small-box bg-warning">
@@ -73,7 +87,14 @@
             <h3>{{ ml.models.onnx_artifact.exists ? 'ONNX' : '-' }} / {{ ml.models.gguf_artifacts.length }} GGUF</h3>
             <p>Converted Artifacts</p>
           </div>
-          <div class="box-footer-text">Job: {{ ml.job.status | uppercase }}</div>
+          <button
+            type="button"
+            class="box-footer-btn"
+            [disabled]="!hasAnyDownloadableModel() || downloadingModel() !== null"
+            (click)="downloadModelZip('all')"
+          >
+            {{ downloadingModel() === 'all' ? 'Packaging All ZIP...' : 'Download All Models (.zip) ↓' }}
+          </button>
         </div>
       </div>
     }
@@ -311,6 +332,115 @@
             @if (ml.job.last_output) {
               <pre class="console-output mono">{{ ml.job.last_output }}</pre>
             }
+          </div>
+        }
+      </article>
+
+      <article class="card card-info full-span-card">
+        <div class="card-head">
+          <h2>4. Download Model Artifacts (.zip)</h2>
+          <button
+            type="button"
+            class="btn btn-primary sm-btn"
+            [disabled]="!hasAnyDownloadableModel() || downloadingModel() !== null"
+            (click)="downloadModelZip('all')"
+          >
+            {{ downloadingModel() === 'all' ? 'Bundling All (.zip)...' : 'Download All Models (.zip)' }}
+          </button>
+        </div>
+        <p class="card-desc">
+          Download any individual model or all available models packaged as a ZIP archive (with training metadata, Ollama Modelfile, and manifest.json).
+        </p>
+
+        @if (mlStatus(); as ml) {
+          <div class="download-grid">
+            <div class="download-item">
+              <div class="download-meta">
+                <div class="download-title-row">
+                  <strong>Base Model</strong>
+                  <span class="status-chip" [class.ok]="ml.models.base_model.exists" [class.warn]="!ml.models.base_model.exists">
+                    {{ ml.models.base_model.exists ? 'READY' : 'MISSING' }}
+                  </span>
+                </div>
+                <div class="download-sub mono">base_plate_detector.pt ({{ formatBytes(ml.models.base_model.size_bytes) }})</div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary sm-btn"
+                [disabled]="!ml.models.base_model.exists || downloadingModel() !== null"
+                (click)="downloadModelZip('base')"
+              >
+                {{ downloadingModel() === 'base' ? 'Zipping...' : 'Download .zip' }}
+              </button>
+            </div>
+
+            <div class="download-item">
+              <div class="download-meta">
+                <div class="download-title-row">
+                  <strong>Fine-Tuned Model</strong>
+                  <span class="status-chip" [class.ok]="ml.models.custom_domain_model.exists" [class.warn]="!ml.models.custom_domain_model.exists">
+                    {{ ml.models.custom_domain_model.exists ? 'READY' : 'MISSING' }}
+                  </span>
+                </div>
+                <div class="download-sub mono">finetuned_plate_detector.pt ({{ formatBytes(ml.models.custom_domain_model.size_bytes) }})</div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary sm-btn"
+                [disabled]="!ml.models.custom_domain_model.exists || downloadingModel() !== null"
+                (click)="downloadModelZip('finetuned')"
+              >
+                {{ downloadingModel() === 'finetuned' ? 'Zipping...' : 'Download .zip' }}
+              </button>
+            </div>
+
+            <div class="download-item">
+              <div class="download-meta">
+                <div class="download-title-row">
+                  <strong>ONNX Model</strong>
+                  <span class="status-chip" [class.ok]="ml.models.onnx_artifact.exists" [class.warn]="!ml.models.onnx_artifact.exists">
+                    {{ ml.models.onnx_artifact.exists ? 'READY' : 'MISSING' }}
+                  </span>
+                </div>
+                <div class="download-sub mono">
+                  {{ (ml.models.onnx_artifacts?.length ? ml.models.onnx_artifacts?.join(', ') : 'plate_detector.onnx') }}
+                  ({{ formatBytes(ml.models.onnx_artifact.size_bytes) }})
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary sm-btn"
+                [disabled]="!ml.models.onnx_artifact.exists || downloadingModel() !== null"
+                (click)="downloadModelZip('onnx')"
+              >
+                {{ downloadingModel() === 'onnx' ? 'Zipping...' : 'Download .zip' }}
+              </button>
+            </div>
+
+            <div class="download-item">
+              <div class="download-meta">
+                <div class="download-title-row">
+                  <strong>GGUF Bundle</strong>
+                  <span class="status-chip" [class.ok]="ml.models.gguf_artifacts.length > 0" [class.warn]="ml.models.gguf_artifacts.length === 0">
+                    {{ ml.models.gguf_artifacts.length > 0 ? 'READY' : 'MISSING' }}
+                  </span>
+                </div>
+                <div class="download-sub mono">
+                  {{ ml.models.gguf_artifacts.length > 0 ? ml.models.gguf_artifacts.join(', ') : 'No .gguf exported' }}
+                  @if (ml.models.gguf_size_bytes) {
+                    ({{ formatBytes(ml.models.gguf_size_bytes) }})
+                  }
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary sm-btn"
+                [disabled]="ml.models.gguf_artifacts.length === 0 || downloadingModel() !== null"
+                (click)="downloadModelZip('gguf')"
+              >
+                {{ downloadingModel() === 'gguf' ? 'Zipping...' : 'Download .zip' }}
+              </button>
+            </div>
           </div>
         }
       </article>

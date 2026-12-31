@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import aiofiles
 import cv2
@@ -17,7 +19,9 @@ import numpy as np
 import yaml
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from app.auth import (
     bearer_scheme,
@@ -102,6 +106,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -559,7 +564,21 @@ async def get_ml_studio_status(
     weights_dir = ML_DIR / "weights"
     train_imgs = list((datasets_dir / "train" / "images").glob("*")) if (datasets_dir / "train" / "images").exists() else []
     val_imgs = list((datasets_dir / "val" / "images").glob("*")) if (datasets_dir / "val" / "images").exists() else []
-    gguf_files = sorted(p.name for p in weights_dir.glob("*.gguf")) if weights_dir.exists() else []
+    gguf_paths = sorted(weights_dir.glob("*.gguf")) if weights_dir.exists() else []
+    gguf_files = [p.name for p in gguf_paths]
+    onnx_paths = sorted(weights_dir.glob("*.onnx")) if weights_dir.exists() else []
+    onnx_files = [p.name for p in onnx_paths]
+
+    base_pt = weights_dir / "base_plate_detector.pt"
+    ft_pt = weights_dir / "finetuned_plate_detector.pt"
+    main_onnx = weights_dir / "plate_detector.onnx"
+    modelfile_path = weights_dir / "Modelfile.anpr"
+    gguf_manifest_path = weights_dir / "gguf_manifest.json"
+
+    gguf_size_bytes = sum(p.stat().st_size for p in gguf_paths)
+    for extra in (modelfile_path, gguf_manifest_path):
+        if extra.exists():
+            gguf_size_bytes += extra.stat().st_size
 
     domain_root = datasets_dir / "domain_samples"
     domain_counts: dict[str, int] = {}
@@ -580,22 +599,150 @@ async def get_ml_studio_status(
             "base_model": {
                 "name": "YOLOv8n Base Plate Detector (From Scratch)",
                 "path": "../ml_pipeline/weights/base_plate_detector.pt",
-                "exists": (weights_dir / "base_plate_detector.pt").exists(),
+                "exists": base_pt.exists(),
+                "size_bytes": base_pt.stat().st_size if base_pt.exists() else 0,
             },
             "custom_domain_model": {
                 "name": "Domain Fine-Tuned Indian & Handwritten Plate Detector",
                 "path": "../ml_pipeline/weights/finetuned_plate_detector.pt",
-                "exists": (weights_dir / "finetuned_plate_detector.pt").exists(),
+                "exists": ft_pt.exists(),
+                "size_bytes": ft_pt.stat().st_size if ft_pt.exists() else 0,
             },
             "onnx_artifact": {
                 "name": "Simplified ONNX Runtime Detector",
                 "path": "../ml_pipeline/weights/plate_detector.onnx",
-                "exists": (weights_dir / "plate_detector.onnx").exists(),
+                "exists": main_onnx.exists() or len(onnx_paths) > 0,
+                "size_bytes": sum(p.stat().st_size for p in onnx_paths),
             },
+            "onnx_artifacts": onnx_files,
             "gguf_artifacts": gguf_files,
-            "modelfile_exists": (weights_dir / "Modelfile.anpr").exists(),
+            "gguf_size_bytes": gguf_size_bytes,
+            "modelfile_exists": modelfile_path.exists(),
         },
     }
+
+
+ModelDownloadType = Literal["base", "finetuned", "onnx", "gguf", "all"]
+
+_DOWNLOAD_FILENAMES: dict[ModelDownloadType, str] = {
+    "base": "anpr-base-model.zip",
+    "finetuned": "anpr-finetuned-model.zip",
+    "onnx": "anpr-onnx-model.zip",
+    "gguf": "anpr-gguf-model.zip",
+    "all": "anpr-all-models.zip",
+}
+
+
+def _collect_single_model_entries(kind: Literal["base", "finetuned", "onnx", "gguf"]) -> list[tuple[Path, str]]:
+    """Collect existing model weights and companion metadata files for a given artifact type."""
+    weights_dir = ML_DIR / "weights"
+    runs_dir = ML_DIR / "runs"
+    entries: list[tuple[Path, str]] = []
+
+    if kind in ("base", "finetuned"):
+        weight_name = "base_plate_detector.pt" if kind == "base" else "finetuned_plate_detector.pt"
+        run_name = "base_plate_detector" if kind == "base" else "finetuned_plate_detector"
+        arc_folder = "base_model" if kind == "base" else "finetuned_model"
+        weight_path = weights_dir / weight_name
+        if not weight_path.exists():
+            return []
+        entries.append((weight_path, f"{arc_folder}/{weight_name}"))
+        for meta_name, arc_name in (("args.yaml", "training_args.yaml"), ("results.csv", "training_results.csv")):
+            meta_path = runs_dir / run_name / meta_name
+            if meta_path.exists():
+                entries.append((meta_path, f"{arc_folder}/{arc_name}"))
+        return entries
+
+    if kind == "onnx":
+        onnx_files = sorted(weights_dir.glob("*.onnx")) if weights_dir.exists() else []
+        return [(p, f"onnx/{p.name}") for p in onnx_files]
+
+    gguf_files = sorted(weights_dir.glob("*.gguf")) if weights_dir.exists() else []
+    if not gguf_files:
+        return []
+    entries.extend((p, f"gguf/{p.name}") for p in gguf_files)
+    for companion in ("Modelfile.anpr", "gguf_manifest.json"):
+        companion_path = weights_dir / companion
+        if companion_path.exists():
+            entries.append((companion_path, f"gguf/{companion}"))
+    return entries
+
+
+def _build_model_zip_sync(model_type: ModelDownloadType) -> tuple[Path, str, dict[str, Any]]:
+    """Package requested model artifact(s) into a temporary ZIP file."""
+    targets: tuple[Literal["base", "finetuned", "onnx", "gguf"], ...] = (
+        ("base", "finetuned", "onnx", "gguf") if model_type == "all" else (model_type,)
+    )
+    entries: list[tuple[Path, str]] = []
+    for target in targets:
+        entries.extend(_collect_single_model_entries(target))
+
+    if not entries:
+        label = "any trained/exported model" if model_type == "all" else f"'{model_type}' model"
+        raise FileNotFoundError(f"No artifacts found for {label}. Train or export it first.")
+
+    manifest: dict[str, Any] = {
+        "model_type": model_type,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "files": [
+            {"archive_path": arcname, "size_bytes": src.stat().st_size}
+            for src, arcname in entries
+        ],
+    }
+
+    tmp_file = tempfile.NamedTemporaryFile(
+        prefix=f"anpr_{model_type}_",
+        suffix=".zip",
+        delete=False,
+    )
+    tmp_path = Path(tmp_file.name)
+    tmp_file.close()
+
+    try:
+        with zipfile.ZipFile(tmp_path, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for src, arcname in entries:
+                zf.write(src, arcname=arcname)
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    return tmp_path, _DOWNLOAD_FILENAMES[model_type], manifest
+
+
+def _cleanup_temp_file(path: Path) -> None:
+    path.unlink(missing_ok=True)
+
+
+@app.get("/api/admin/ml/download/{model_type}")
+async def admin_download_model_zip(
+    model_type: ModelDownloadType,
+    admin: AdminIdentity = Depends(require_admin_auth),
+    session: AsyncSession = Depends(get_db_session),
+) -> FileResponse:
+    try:
+        tmp_path, filename, manifest = await asyncio.to_thread(_build_model_zip_sync, model_type)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    await StoredProcedureRepository.log_audit(
+        session,
+        "ML_MODEL_DOWNLOADED",
+        {
+            "admin": admin.mobile_number,
+            "model_type": model_type,
+            "filename": filename,
+            "file_count": len(manifest["files"]),
+            "zip_size_bytes": tmp_path.stat().st_size,
+        },
+    )
+
+    return FileResponse(
+        path=str(tmp_path),
+        media_type="application/zip",
+        filename=filename,
+        background=BackgroundTask(_cleanup_temp_file, tmp_path),
+    )
 
 
 @app.post("/api/admin/ml/prepare-dataset")

@@ -15,6 +15,7 @@ import {
   Hyperparameters,
   MlStudioStatus,
   ModelConfig,
+  ModelDownloadType,
 } from '../../core/models/anpr.models';
 import { AnprApiService } from '../../core/services/anpr-api.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -43,6 +44,7 @@ export class AdminControlComponent implements OnInit, OnDestroy {
   readonly domainSampleSplit = signal<'train' | 'val'>('train');
   readonly domainCameraActive = signal(false);
   readonly isUploadingSample = signal(false);
+  readonly downloadingModel = signal<ModelDownloadType | null>(null);
 
   readonly modelConfig = signal<ModelConfig>({
     config_name: 'default_indian_anpr_onnx',
@@ -401,6 +403,71 @@ export class AdminControlComponent implements OnInit, OnDestroy {
       },
       error: (err) => this.errorMessage.set(err?.error?.detail || 'Model conversion failed to start.'),
     });
+  }
+
+  downloadModelZip(modelType: ModelDownloadType): void {
+    this.clearAlerts();
+    this.downloadingModel.set(modelType);
+    this.api.downloadModelZip(modelType).subscribe({
+      next: (res) => {
+        this.downloadingModel.set(null);
+        const blob = res.body;
+        if (!blob) {
+          this.errorMessage.set('Empty download response received.');
+          return;
+        }
+        const filename =
+          this.extractDownloadFilename(res.headers.get('Content-Disposition')) ||
+          (modelType === 'all' ? 'anpr-all-models.zip' : `anpr-${modelType}-model.zip`);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        this.toastMessage.set(`Downloaded ${filename}.`);
+        this.loadAuditLogs();
+      },
+      error: async (err) => {
+        this.downloadingModel.set(null);
+        let detail = err?.error?.detail;
+        if (!detail && err?.error instanceof Blob) {
+          try {
+            const parsed = JSON.parse(await err.error.text());
+            detail = parsed?.detail;
+          } catch {
+            detail = undefined;
+          }
+        }
+        this.errorMessage.set(detail || `Failed to download ${modelType} model ZIP.`);
+      },
+    });
+  }
+
+  hasAnyDownloadableModel(): boolean {
+    const models = this.mlStatus()?.models;
+    if (!models) return false;
+    return (
+      models.base_model.exists ||
+      models.custom_domain_model.exists ||
+      models.onnx_artifact.exists ||
+      models.gguf_artifacts.length > 0
+    );
+  }
+
+  formatBytes(bytes?: number): string {
+    if (!bytes || bytes <= 0) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  private extractDownloadFilename(contentDisposition: string | null): string | null {
+    if (!contentDisposition) return null;
+    const match = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(contentDisposition);
+    return match?.[1]?.trim() || null;
   }
 
   saveModelConfig(): void {
